@@ -390,7 +390,8 @@
       border-radius: 10px;
       font-weight: 700;
     }
-    .invoice-bank-input {
+    .invoice-bank-input,
+    body.tisly-neon-dark #invoice-bank-input.invoice-bank-input {
       display: block;
       width: 100%;
       box-sizing: border-box;
@@ -405,6 +406,12 @@
       line-height: 1.5;
       font-family: inherit;
       resize: vertical;
+    }
+    body.tisly-neon-dark #invoice-bank-input.invoice-bank-input:focus,
+    #invoice-bank-input.invoice-bank-input:focus {
+      outline: none;
+      border-color: #1e3a8a;
+      box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.2);
     }
     @media (min-width: 768px) {
       #line-list.line-list-table-mode .line-item-card {
