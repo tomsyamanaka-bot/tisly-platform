@@ -774,6 +774,13 @@ estimateV1Router.post("/projects/:id/invoice", ...estimateV1Auth, async (req: Au
   }
 });
 
+function readSessionBankQuery(query: Record<string, unknown>): string | null {
+  const raw = query.sessionBank;
+  if (raw == null) return null;
+  const text = String(raw).replace(/\r\n/g, "\n").slice(0, 400);
+  return text.trim() ? text : null;
+}
+
 estimateV1Router.get("/projects/:id/invoice/pdf", ...estimateV1Auth, async (req: AuthedRequest, res) => {
   if (!assertEstimateV1Role(req, res)) return;
   const projectId = String(req.params.id);
@@ -786,6 +793,33 @@ estimateV1Router.get("/projects/:id/invoice/pdf", ...estimateV1Auth, async (req:
   const estimate = getEstimate(project.estimateId);
   if (!invoice || !estimate) {
     res.status(404).json({ error: "No invoice" });
+    return;
+  }
+  const sessionBank = readSessionBankQuery(req.query as Record<string, unknown>);
+  if (sessionBank) {
+    try {
+      const freshProject = getBusinessProject(projectId)!;
+      const freshInvoice = getInvoice(freshProject.invoiceId!)!;
+      const freshEstimate = getEstimate(freshProject.estimateId!)!;
+      const freshCtx = getEstimatePdfContextV1(projectId) ?? undefined;
+      const pdfPath = await generateInvoicePdf(
+        freshProject,
+        freshInvoice,
+        freshEstimate,
+        { notes: freshCtx?.notes, sessionBankInfo: sessionBank }
+      );
+      const local = path.join(process.cwd(), pdfPath.replace(/^\//, ""));
+      sendPdfFile(
+        res,
+        local,
+        buildProjectPdfFileNameForProject("invoice", freshProject, freshEstimate),
+        { documentType: "invoice", projectId }
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : PDF_GENERATION_FAILED_MSG;
+      logPdfApiError("invoice", projectId, 500, msg);
+      res.status(500).json({ error: msg });
+    }
     return;
   }
   const regenerate = parseRegenerate(req.query as Record<string, unknown>);

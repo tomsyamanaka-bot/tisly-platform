@@ -87,6 +87,29 @@ describe("お客様向けPDFコンテンツ", () => {
     assert.equal(resolveTomsBankInfo("常陽銀行 越谷支店\n普通 1370414\nトムス"), "常陽銀行 越谷支店\n普通 1370414\nトムズ");
   });
 
+  it("都度の振込先は帳票だけに出し、請求データは変えない", () => {
+    const invoice = {
+      id: "i1",
+      projectId: "p1",
+      invoiceNo: "260613-002",
+      title: "テスト案件",
+      customerName: "テスト顧客",
+      items: baseEstimate.items,
+      subtotal: 10000,
+      tax: 1000,
+      total: 11000,
+      bankInfo: "常陽銀行 越谷支店\n普通 1370414\nトムズ",
+      createdAt: "2026-06-13T00:00:00.000Z",
+      updatedAt: "2026-06-13T00:00:00.000Z",
+    };
+    const html = renderInvoiceHtml(baseProject, invoice, baseEstimate, {
+      bankInfo: "テスト銀行 本店\n普通 999\n都度",
+    });
+    assert.match(html, /テスト銀行 本店/);
+    assert.match(html, /都度/);
+    assert.equal(invoice.bankInfo, "常陽銀行 越谷支店\n普通 1370414\nトムズ");
+  });
+
   it("仕様書は最低限フィールドと写真のみ", () => {
     const html = renderSpecificationHtml({
       projectNo: "PRJ-2026-0099",

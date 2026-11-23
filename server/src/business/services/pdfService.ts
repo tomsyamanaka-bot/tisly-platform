@@ -177,6 +177,8 @@ export async function generateReceiptPdf(
 export interface InvoicePdfRenderContext {
   estimateRefNo?: string;
   notes?: string | null;
+  /** この PDF だけ。口座マスターへは戻さない。 */
+  sessionBankInfo?: string | null;
 }
 
 export async function generateInvoicePdf(
@@ -196,12 +198,18 @@ export async function generateInvoicePdf(
     estimateRefNo:
       ctx?.estimateRefNo ?? freshInvoice.estimateRefNo ?? freshEstimate.estimateNo,
     notes: ctx?.notes,
+    bankInfo: ctx?.sessionBankInfo,
     priceRuleName: resolveEstimatePriceRule(freshEstimate, freshProject.customerId).ruleName,
     shuseiDiscount: freshEstimate.shuseiDiscount,
     shuseiDiscountMemo: freshEstimate.shuseiDiscountMemo,
     lineSubtotal: freshEstimate.lineSubtotal,
     paymentDueDate: freshInvoice.paymentDueDate ?? freshProject.paymentDueDate,
   });
+  if (ctx?.sessionBankInfo?.trim()) {
+    writeHtml(freshProject.id, "pdf-html", "invoice-session-bank.html", html);
+    const { pdfBuf } = await renderWithPdfFallback(html, `請求 ${freshInvoice.invoiceNo}`);
+    return writePdf(freshProject.id, "pdfs", "invoice-session-bank.pdf", pdfBuf);
+  }
   const { pdfPath } = await writePdfFromHtml(
     freshProject,
     "invoice",

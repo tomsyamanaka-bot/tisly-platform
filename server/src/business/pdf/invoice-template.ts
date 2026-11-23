@@ -45,6 +45,8 @@ export interface InvoiceHtmlOptions {
   shuseiDiscountMemo?: string;
   lineSubtotal?: number;
   paymentDueDate?: string | null;
+  /** この帳票だけ。請求マスターの口座は変えない。 */
+  bankInfo?: string | null;
 }
 
 export function buildInvoiceHeader(
@@ -86,7 +88,12 @@ function buildInvoiceContext(
   estimate: Estimate,
   opts?: InvoiceHtmlOptions
 ): TomsV2PageContext {
-  const header = sanitizeInvoiceHeader(buildInvoiceHeader(project, invoice, estimate, opts));
+  const built = buildInvoiceHeader(project, invoice, estimate, opts);
+  const header = sanitizeInvoiceHeader(
+    opts?.bankInfo != null && String(opts.bankInfo).trim()
+      ? { ...built, bankInfo: opts.bankInfo }
+      : built
+  );
   const lines = itemsToTomsLines(invoice.items).map((line) => ({
     ...line,
     description: sanitizePdfItemText(filterCustomerFacingLineDescription(line.description)),

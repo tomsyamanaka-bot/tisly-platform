@@ -58,7 +58,14 @@ function parseParams() {
   const projectId = q.get("projectId") || "";
   const returnUrl = q.get("return") || q.get("returnUrl") || "";
   const receipt = q.get("receipt") === "1" || q.get("mode") === "receipt";
-  return { kind, projectId, returnUrl, receipt };
+  const sessionBank = q.get("sessionBank") || "";
+  return { kind, projectId, returnUrl, receipt, sessionBank };
+}
+
+function appendSessionBank(url, sessionBank) {
+  if (!url || !sessionBank) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}sessionBank=${encodeURIComponent(sessionBank)}`;
 }
 
 function resolveDocumentReturn(returnUrl, projectId) {
@@ -689,7 +696,7 @@ function handleBack(returnUrl) {
 async function init() {
   initNavigationStack();
   await requireCustomerLogin(customerCodeFromPath());
-  const { kind, projectId, returnUrl, receipt } = parseParams();
+  const { kind, projectId, returnUrl, receipt, sessionBank } = parseParams();
 
   bindPopstateBackGuard(() => handleBack(returnUrl));
 
@@ -733,6 +740,13 @@ async function init() {
 
   try {
     payload = await fetchPayload(projectId, kind);
+    if (sessionBank && payload?.kind === "invoice" && payload.invoice) {
+      payload = {
+        ...payload,
+        invoice: { ...payload.invoice, bankInfo: sessionBank },
+        pdfUrl: appendSessionBank(payload.pdfUrl, sessionBank),
+      };
+    }
     setupReceiptModeBar(payload, receipt);
     updateHeader(payload);
     renderMobileView(payload);

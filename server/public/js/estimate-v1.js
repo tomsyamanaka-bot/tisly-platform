@@ -1034,7 +1034,11 @@ function saveLocalDraftFromCurrentState() {
       customerName: draft.header?.addressee || draft.customerName,
       createdAt: $("hdr-invoice-date")?.value || draft.invoice?.createdAt || todayIsoDate(),
       paymentDueDate: $("hdr-payment-due")?.value || "",
-      bankInfo: resolveTomsBankInfoClient(draft.invoice?.bankInfo),
+      // 下書きへは、いま入力中の口座を書かない。
+      // 既にある値か、無いときだけ標準口座。
+      bankInfo: draft.invoice?.bankInfo
+        ? resolveTomsBankInfoClient(draft.invoice.bankInfo)
+        : TOMS_DEFAULT_BANK_INFO,
     };
     draft.mode = "invoice";
   }
@@ -1069,8 +1073,23 @@ function renderInvoiceBankPanel(invoice) {
   if (!invoice) return;
   const companyEl = $("invoice-company-label");
   if (companyEl) companyEl.textContent = TOMS_COMPANY_NAME;
-  const bankEl = $("invoice-bank-display");
-  if (bankEl) bankEl.textContent = resolveTomsBankInfoClient(invoice.bankInfo);
+  const bankEl = $("invoice-bank-input");
+  // 案件を開くたびに標準の振込先を入れる。
+  // 書き換えた文章はこの画面の中だけ持つ。
+  if (bankEl) bankEl.value = TOMS_DEFAULT_BANK_INFO;
+}
+
+/** いま入力している振込先を読む。
+    空欄なら標準口座を返す。保存しない。 */
+function readSessionBankText() {
+  const text = String($("invoice-bank-input")?.value ?? "").replace(/\r\n/g, "\n");
+  return text.trim() ? text : TOMS_DEFAULT_BANK_INFO;
+}
+
+function withSessionBank(url) {
+  if (!url) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}sessionBank=${encodeURIComponent(readSessionBankText())}`;
 }
 
 const LINE_FIELD_ORDER = ["desc", "qty", "price"];
@@ -2226,6 +2245,8 @@ function readInvoiceHeaderForm() {
 }
 
 async function saveHeader() {
+  // 請求日と支払期限は従来どおり保存する。
+  // 振込先の変更はマスターへ上書きしない。
   const body = {
     ...readHeaderForm(),
     ...(hasInvoice ? readInvoiceHeaderForm() : {}),
@@ -2510,7 +2531,7 @@ async function shareDocumentFromList(kind) {
   const fileName = doc.shareFileName || `${doc.label}.pdf`;
   try {
     await sharePdfAsFile({
-      fetchUrl: buildPdfFetchUrl(doc.pdfUrl),
+      fetchUrl: buildPdfFetchUrl(kind === "invoice" ? withSessionBank(doc.pdfUrl) : doc.pdfUrl),
       fileName,
       title: doc.label,
       getHeaders: pdfAuthHeaders,
@@ -2534,7 +2555,7 @@ async function saveDocumentFromList(kind) {
   const fileName = doc.shareFileName || `${doc.label}.pdf`;
   try {
     const blob = await prefetchPdfForShare({
-      fetchUrl: buildPdfFetchUrl(doc.pdfUrl),
+      fetchUrl: buildPdfFetchUrl(kind === "invoice" ? withSessionBank(doc.pdfUrl) : doc.pdfUrl),
       getHeaders: pdfAuthHeaders,
     });
     triggerDownload(blob, fileName);
@@ -2566,6 +2587,7 @@ function buildDocumentViewerUrl(kind, { receipt = false } = {}) {
     return: `${window.location.pathname}${window.location.search}`,
   });
   if (receipt) params.set("receipt", "1");
+  if (viewerKind === "invoice") params.set("sessionBank", readSessionBankText());
   return `/document-viewer-v1.html?${params}`;
 }
 
@@ -3870,7 +3892,7 @@ async function init() {
   });
 
   $("btn-copy-bank")?.addEventListener("click", async () => {
-    const text = $("invoice-bank-display")?.textContent?.trim();
+    const text = $("invoice-bank-input")?.value?.trim();
     if (!text) {
       toast("振込先がありません");
       return;
