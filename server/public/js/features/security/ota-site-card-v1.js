@@ -92,6 +92,44 @@ export function otaCardStatusText(data) {
   return waiting ? "更新待機中" : "最新適用済み";
 }
 
+/** 画面を開いた直後。全現場は OFF、配信先はステージング。 */
+export const OTA_CARD_SAFE_DEFAULTS_V1 = {
+  allSites: false,
+  channel: "staging",
+};
+
+/**
+ * 本番、または全現場は確認が要る。
+ * ステージングの1物件だけはそのまま。
+ */
+export function otaDeployNeedsConfirmV1(input) {
+  const allSites = input?.allSites === true;
+  const channel = input?.channel === "production" ? "production" : "staging";
+  if (allSites && channel === "production") {
+    return { confirm: true, kind: "all-production" };
+  }
+  if (channel === "production") {
+    return { confirm: true, kind: "production" };
+  }
+  if (allSites) {
+    return { confirm: true, kind: "all-staging" };
+  }
+  return { confirm: false, kind: "staging-one" };
+}
+
+export function otaConfirmMessageV1(kind) {
+  if (kind === "all-production") {
+    return "全顧客の本番実機へ配信します。未検証のコードは、この確認まで送りません。";
+  }
+  if (kind === "production") {
+    return "選択中の物件の本番実機へ配信します。未検証のコードは、この確認まで送りません。";
+  }
+  if (kind === "all-staging") {
+    return "全現場のステージングへ配信予約します。本番の実機にはまだ送りません。";
+  }
+  return "";
+}
+
 export function buildOtaVersionRequestV1(slug, channel, nowMs) {
   const key = String(slug || "").trim();
   const params = new URLSearchParams();
@@ -114,6 +152,8 @@ function itabashiSelected(rawId) {
 export function buildOtaDeployRequestV1(input) {
   const liveId = String(input?.siteId || "").trim();
   const channel = input?.channel === "staging" ? "staging" : "production";
+  const confirmProduction = input?.confirmProduction === true;
+  const confirmAllSites = input?.confirmAllSites === true;
   if (input?.allSites === true) {
     return {
       ok: true,
@@ -124,6 +164,8 @@ export function buildOtaDeployRequestV1(input) {
         allSites: true,
         siteId: "all",
         currentSiteId: liveId || "all",
+        confirmProduction,
+        confirmAllSites,
       },
     };
   }
@@ -141,6 +183,8 @@ export function buildOtaDeployRequestV1(input) {
       allSites: false,
       siteId: liveId,
       currentSiteId: liveId,
+      confirmProduction,
+      confirmAllSites,
     },
   };
 }

@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  OTA_CARD_SAFE_DEFAULTS_V1,
   buildOtaDeployRequestV1,
   buildOtaVersionRequestV1,
   formatFirmwareVersionLabel,
   formatOtaHeartbeatLabel,
   otaCardStatusText,
+  otaConfirmMessageV1,
+  otaDeployNeedsConfirmV1,
   resolveOtaSiteSlugV1,
 } from "../public/js/features/security/ota-site-card-v1.js";
 
@@ -15,6 +18,39 @@ const SITES = [
   ["SEC-JP-RYUGASAKI-001", "ryugasaki"],
   ["SEC-JP-KEEPRISING-001", "keeprising"],
 ] as const;
+
+test("OTA card starts on staging and asks before production", () => {
+  assert.deepEqual(OTA_CARD_SAFE_DEFAULTS_V1, {
+    allSites: false,
+    channel: "staging",
+  });
+  assert.equal(
+    otaDeployNeedsConfirmV1({ allSites: false, channel: "staging" }).confirm,
+    false
+  );
+  const production = otaDeployNeedsConfirmV1({
+    allSites: false,
+    channel: "production",
+  });
+  assert.equal(production.confirm, true);
+  assert.equal(production.kind, "production");
+  const all = otaDeployNeedsConfirmV1({
+    allSites: true,
+    channel: "production",
+  });
+  assert.equal(all.kind, "all-production");
+  assert.match(otaConfirmMessageV1(all.kind), /全顧客/);
+  const quiet = buildOtaDeployRequestV1({
+    siteId: "SEC-JP-TOYOSHIMA-001",
+    channel: "staging",
+    allSites: false,
+  });
+  assert.equal(quiet.ok, true);
+  if (quiet.ok) {
+    assert.equal(quiet.body.confirmProduction, false);
+    assert.equal(quiet.body.channel, "staging");
+  }
+});
 
 test("staff OTA slug follows the selected site", () => {
   for (const [siteId, slug] of SITES) {

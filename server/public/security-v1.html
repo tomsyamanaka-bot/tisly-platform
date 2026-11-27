@@ -147,10 +147,11 @@
       <label class="sf-pro-switch-row" for="sf-ota-staging">
         <span>ステージング / 本番</span>
         <span class="sf-pro-switch">
-          <input type="checkbox" id="sf-ota-staging" />
-          <span id="sf-ota-staging-label">本番</span>
+          <input type="checkbox" id="sf-ota-staging" checked />
+          <span id="sf-ota-staging-label">ステージング</span>
         </span>
       </label>
+      <p class="sf-pro-hint">初期状態はステージングです。本番と全現場は確認してから配信します。</p>
       <p class="sf-pro-hint" id="sf-ota-status">未取得</p>
       <div class="sf-pro-reboot-row">
         <button type="button" class="sf-pro-action-btn sf-pro-action-primary" id="sf-ota-deploy">
@@ -162,6 +163,17 @@
       </div>
     </details>
   </section>
+
+  <div class="sf-ota-guard" id="sf-ota-guard" hidden>
+    <div class="sf-ota-guard-card" role="dialog" aria-modal="true" aria-labelledby="sf-ota-guard-title">
+      <h3 id="sf-ota-guard-title">配信の確認</h3>
+      <p id="sf-ota-guard-text"></p>
+      <div class="sf-ota-guard-actions">
+        <button type="button" id="sf-ota-guard-cancel">キャンセル</button>
+        <button type="button" id="sf-ota-guard-ok">確認して進む</button>
+      </div>
+    </div>
+  </div>
 
   <section class="sf-card sf-ops-safety" id="sf-ops-safety" aria-label="点検中モード">
     <p class="sf-card-label">🛠️ 点検中モード（メンテナンス一時停止）</p>

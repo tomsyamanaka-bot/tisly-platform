@@ -54,6 +54,24 @@ function respondFirmwareDeploy(
     res.status(404).json({ ok: false, error: "unknown firmware site" });
     return;
   }
+  const channel = parseChannel(body.channel ?? req.query.channel);
+  /* 本番と全現場は、画面の確認を
+   * 受けたリクエストだけ通す。
+   */
+  if (channel === "production" && body.confirmProduction !== true) {
+    res.status(409).json({
+      ok: false,
+      error: "production confirm required",
+    });
+    return;
+  }
+  if (allSites && body.confirmAllSites !== true) {
+    res.status(409).json({
+      ok: false,
+      error: "all-sites confirm required",
+    });
+    return;
+  }
   /* 単独配信は選択中の
    * currentSiteId を path より優先する
    */
@@ -70,7 +88,7 @@ function respondFirmwareDeploy(
   }
   const result = deployTislyOtaFirmwareV1({
     siteKey,
-    channel: parseChannel(body.channel ?? req.query.channel),
+    channel,
     force: body.force === true,
   });
   res.json(result);

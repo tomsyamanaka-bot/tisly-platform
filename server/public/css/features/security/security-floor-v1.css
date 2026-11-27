@@ -2782,11 +2782,57 @@
   padding: 8px 14px 0;
 }
 
+.sf-ota-guard {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  padding: 16px;
+}
+
+.sf-ota-guard[hidden] { display: none; }
+
+.sf-ota-guard-card {
+  width: min(440px, 100%);
+  background: #ffffff;
+  border: 1px solid #1e3a8a;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  padding: 20px;
+  color: #0f172a;
+}
+
+.sf-ota-guard-card h3 {
+  margin: 0 0 8px;
+  color: #1e3a8a;
+}
+
+.sf-ota-guard-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.sf-ota-guard-actions button {
+  min-height: 56px;
+  border: 0;
+  border-radius: 14px;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+#sf-ota-guard-cancel { background: #64748b; }
+#sf-ota-guard-ok { background: #ea580c; }
+
 .sf-body.is-toyoshima #sf-ota-host {
   display: block;
 }
 
 body.sf-customer #sf-ota-host,
+body.sf-customer #sf-ota-guard,
 body.sf-customer #sf-pro-ota-panel,
 body.sf-customer #sf-ops-safety,
 body.sf-customer #sf-staff-notify {

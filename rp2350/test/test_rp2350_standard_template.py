@@ -221,6 +221,60 @@ def test_host_main_does_not_touch_outputs():
     std.main()
 
 
+class _Nic:
+    def __init__(self):
+        self.trace = []
+
+    def active(self, value):
+        self.trace.append(value)
+
+
+def test_link_reinit_at_five_and_reset_at_ten():
+    fails = 0
+    seen = []
+    for _index in range(4):
+        fails, action = std.note_link_result(fails, False)
+        seen.append(action)
+    assert seen == ["wait", "wait", "wait", "wait"]
+    fails, action = std.note_link_result(fails, False)
+    assert fails == 5
+    assert action == "reinit"
+    fails, action = std.note_link_result(fails, True)
+    assert fails == 0
+    assert action == "ok"
+    fails = 0
+    for _index in range(9):
+        fails, action = std.note_link_result(fails, False)
+    assert action != "reset"
+    fails, action = std.note_link_result(fails, False)
+    assert fails == std.LINK_FAILS_RESET
+    assert action == "reset"
+
+
+def test_recover_nic_feeds_during_dhcp_then_static():
+    nic = _Nic()
+    sleeps = []
+    kicks = []
+    kind = std.recover_nic(
+        nic,
+        lambda: kicks.append(1),
+        lambda ms: sleeps.append(ms),
+        lambda: nic.trace.append("rst"),
+        lambda: nic.trace.append("dhcp"),
+        lambda: False,
+        lambda: nic.trace.append("static"),
+    )
+    assert kind == "static"
+    assert nic.trace[0] == "rst"
+    assert nic.trace.index(False) < nic.trace.index(True)
+    assert nic.trace.index(True) < nic.trace.index("dhcp")
+    assert nic.trace[-1] == "static"
+    assert sum(sleeps) >= std.DHCP_RECOVER_MS
+    assert sleeps
+    assert all(ms <= 500 for ms in sleeps)
+    assert len(kicks) >= len(sleeps)
+
+
 def test_wdt_guard_slices_dns_and_ntp():
     sleeps = []
     kicks = []
@@ -267,4 +321,6 @@ if __name__ == "__main__":
     test_heartbeat_starts_at_zero_then_five_minutes()
     test_host_main_does_not_touch_outputs()
     test_wdt_guard_slices_dns_and_ntp()
+    test_link_reinit_at_five_and_reset_at_ten()
+    test_recover_nic_feeds_during_dhcp_then_static()
     print("rp2350 standard template ok")

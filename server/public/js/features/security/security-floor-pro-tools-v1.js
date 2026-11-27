@@ -13,6 +13,8 @@ import {
   formatFirmwareVersionLabel,
   formatOtaHeartbeatLabel,
   otaCardStatusText,
+  otaConfirmMessageV1,
+  otaDeployNeedsConfirmV1,
   resolveOtaSiteSlugV1,
 } from "./ota-site-card-v1.js";
 import { refreshOpsSafetyCardV1 } from "./ops-safety-card-v1.js?v=2602";
@@ -288,6 +290,39 @@ function otaChannel() {
   return $("sf-ota-staging")?.checked ? "staging" : "production";
 }
 
+function paintOtaGuardLabels() {
+  const all = !!$("sf-ota-all-sites")?.checked;
+  const staging = !!$("sf-ota-staging")?.checked;
+  const allLab = $("sf-ota-all-sites-label");
+  const stageLab = $("sf-ota-staging-label");
+  if (allLab) allLab.textContent = all ? "ON" : "OFF";
+  if (stageLab) stageLab.textContent = staging ? "ステージング" : "本番";
+}
+
+function askOtaGuard(message) {
+  const modal = $("sf-ota-guard");
+  const text = $("sf-ota-guard-text");
+  const ok = $("sf-ota-guard-ok");
+  const cancel = $("sf-ota-guard-cancel");
+  if (!modal || !text || !ok || !cancel) {
+    return Promise.resolve(window.confirm(message));
+  }
+  text.textContent = message;
+  modal.hidden = false;
+  return new Promise((resolve) => {
+    const finish = (yes) => {
+      modal.hidden = true;
+      ok.removeEventListener("click", onOk);
+      cancel.removeEventListener("click", onCancel);
+      resolve(yes);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    ok.addEventListener("click", onOk);
+    cancel.addEventListener("click", onCancel);
+  });
+}
+
 async function loadOtaPanel(siteId) {
   showStaffOtaCard();
   const liveId = String(siteId || readCurrentSiteId()).trim();
@@ -393,12 +428,20 @@ async function loadKittingPanel() {
 
 async function deployOtaFirmware() {
   const allSites = !!$("sf-ota-all-sites")?.checked;
+  const channel = otaChannel();
+  const need = otaDeployNeedsConfirmV1({ allSites, channel });
+  if (need.confirm) {
+    const yes = await askOtaGuard(otaConfirmMessageV1(need.kind));
+    if (!yes) return;
+  }
   const liveId = readCurrentSiteId();
   if (liveId) setHomeSite(liveId, { silent: true });
   const plan = buildOtaDeployRequestV1({
     siteId: liveId,
-    channel: otaChannel(),
+    channel,
     allSites,
+    confirmProduction: channel === "production",
+    confirmAllSites: allSites,
   });
   if (!plan.ok || !plan.body.currentSiteId) {
     toast("選択中の物件へは配信できません");
@@ -786,18 +829,30 @@ function bindProToolsUi() {
     }
   });
 
-  $("sf-ota-all-sites")?.addEventListener("change", () => {
-    const on = !!$("sf-ota-all-sites")?.checked;
-    const lab = $("sf-ota-all-sites-label");
-    if (lab) lab.textContent = on ? "ON" : "OFF";
+  $("sf-ota-all-sites")?.addEventListener("change", async () => {
+    const box = $("sf-ota-all-sites");
+    if (box?.checked) {
+      const yes = await askOtaGuard(
+        "全現場一括配信をONにします。本番のまま配信すると、全顧客の実機が対象です。"
+      );
+      if (!yes && box) box.checked = false;
+    }
+    paintOtaGuardLabels();
   });
 
-  $("sf-ota-staging")?.addEventListener("change", () => {
-    const on = !!$("sf-ota-staging")?.checked;
-    const lab = $("sf-ota-staging-label");
-    if (lab) lab.textContent = on ? "ステージング" : "本番";
+  $("sf-ota-staging")?.addEventListener("change", async () => {
+    const box = $("sf-ota-staging");
+    if (box && !box.checked) {
+      const yes = await askOtaGuard(
+        "配信先を本番の現場実機へ切り替えます。未検証のコードは、確認するまで送りません。"
+      );
+      if (!yes) box.checked = true;
+    }
+    paintOtaGuardLabels();
     loadOtaPanel().catch(() => {});
   });
+
+  paintOtaGuardLabels();
 
   $("sf-site-select")?.addEventListener("change", (ev) => {
     setHomeSite(ev.target?.value || readCurrentSiteId());

@@ -758,6 +758,10 @@ describe("security-floor-v1", () => {
     assert.match(opJs, /refreshSecurityProToolsSiteV1/);
     assert.match(opHtml, /全現場一括配信/);
     assert.match(opHtml, /ステージング \/ 本番/);
+    assert.match(opHtml, /id="sf-ota-all-sites"/);
+    assert.match(opHtml, /id="sf-ota-staging" checked/);
+    assert.match(opHtml, /id="sf-ota-guard"/);
+    assert.doesNotMatch(opHtml, /id="sf-ota-all-sites" checked/);
     assert.match(opHtml, /出荷前キッティング・ステータス連携/);
     assert.match(opHtml, /sf-pro-kitting-panel/);
     assert.match(opHtml, /出荷準備完了（正常）|shippable/);

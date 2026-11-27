@@ -123,10 +123,23 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.match(res.text, /DO2\+DO3/);
   });
 
+  it("production and all-sites deploy require confirmation", async () => {
+    const production = await request(app)
+      .post("/api/firmware/toyoshima/deploy")
+      .send({ channel: "production" });
+    assert.equal(production.status, 409);
+    assert.equal(production.body.ok, false);
+    const allSites = await request(app)
+      .post("/api/firmware/all/deploy")
+      .send({ channel: "staging", allSites: true });
+    assert.equal(allSites.status, 409);
+    assert.match(allSites.body.error, /all-sites/);
+  });
+
   it("POST deploy sets pending and has_ota_update", async () => {
     const deploy = await request(app)
       .post("/api/firmware/toyoshima/deploy")
-      .send({ channel: "production" });
+      .send({ channel: "production", confirmProduction: true });
     assert.equal(deploy.status, 200);
     assert.equal(deploy.body.ok, true);
     assert.match(deploy.body.message, /予約/);
@@ -168,7 +181,11 @@ describe("firmware-rp2350-ota-v1", () => {
     resetTislyOtaStoreForTestV1();
     const res = await request(app)
       .post("/api/firmware/TOYOSHIMA001/deploy")
-      .send({ channel: "production", currentSiteId: "toyoshima" });
+      .send({
+        channel: "production",
+        currentSiteId: "toyoshima",
+        confirmProduction: true,
+      });
     assert.equal(res.status, 200);
     assert.equal(res.body.sites.length, 1);
     assert.equal(res.body.sites[0].siteId, "toyoshima");
@@ -182,6 +199,7 @@ describe("firmware-rp2350-ota-v1", () => {
       .send({
         channel: "production",
         allSites: false,
+        confirmProduction: true,
         currentSiteId: "TOYOSHIMA001",
       });
     assert.equal(deploy.body.sites[0].siteId, "toyoshima");
@@ -246,7 +264,11 @@ describe("firmware-rp2350-ota-v1", () => {
   it("POST all deploy covers both sites", async () => {
     const res = await request(app)
       .post("/api/firmware/all/deploy")
-      .send({ channel: "staging", allSites: true });
+      .send({
+        channel: "staging",
+        allSites: true,
+        confirmAllSites: true,
+      });
     assert.equal(res.status, 200);
     assert.equal(res.body.channel, "staging");
     assert.equal(res.body.sites.length, 4);
@@ -304,6 +326,7 @@ describe("firmware-rp2350-ota-v1", () => {
       .send({
         siteId: "TOYOSHIMA001",
         channel: "production",
+        confirmProduction: true,
         force: true,
       });
     assert.equal(res.status, 200);

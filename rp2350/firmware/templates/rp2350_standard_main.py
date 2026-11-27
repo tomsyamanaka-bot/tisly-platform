@@ -22,6 +22,18 @@ BOOT_WAIT_MS = 2000
 BOOT_SLICE_MS = 500
 DHCP_TRIES = 20
 DHCP_SLICE_MS = 500
+LINK_FAILS_REINIT = 5
+LINK_FAILS_RESET = 10
+DHCP_RECOVER_MS = 10000
+RECOVER_SLICE_MS = 400
+# Waveshare W5500。別ファイルは import しない。
+W5500_SPI_ID = 0
+W5500_SCK = 34
+W5500_MOSI = 35
+W5500_MISO = 36
+W5500_CS = 33
+W5500_RST = 25
+W5500_INT = 32
 HEARTBEAT_PERIOD_MS = 300000
 BLINK_MS = 500
 LOCK_LIMIT_SEC = 5
@@ -211,6 +223,70 @@ def boot_wait(kick, sleep_ms, total_ms=None, slice_ms=None):
         sleep_ms(chunk)
         left -= chunk
     kick()
+
+
+def note_link_result(fails, ok):
+    """通信の連続失敗を数える。
+    5 回でチップ再初期化。
+    10 回でコールドリセット。
+    成功したら数え直す。
+    """
+    if ok:
+        return 0, "ok"
+    count = int(fails) + 1
+    if count >= LINK_FAILS_RESET:
+        return count, "reset"
+    if count == LINK_FAILS_REINIT:
+        return count, "reinit"
+    return count, "wait"
+
+
+def recover_nic(
+    nic, kick, sleep_ms, pulse_rst, start_dhcp, dhcp_ready, apply_static
+):
+    """RST のあと active を切り直す。
+    DHCP は 10 秒。400ms ごとに給餌。
+    取れなければ固定 IP。
+    """
+    pulse_rst()
+    if nic is not None:
+        try:
+            nic.active(False)
+        except Exception:
+            pass
+    kick()
+    sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms, RECOVER_SLICE_MS)
+    if nic is not None:
+        try:
+            nic.active(True)
+        except Exception:
+            pass
+    kick()
+    try:
+        start_dhcp()
+    except Exception:
+        pass
+    left = DHCP_RECOVER_MS
+    while left > 0:
+        kick()
+        try:
+            if dhcp_ready():
+                return "dhcp"
+        except Exception:
+            pass
+        step = RECOVER_SLICE_MS if left > RECOVER_SLICE_MS else left
+        if step > 500:
+            step = 500
+        if step < 1:
+            step = 1
+        sleep_ms(step)
+        left -= step
+    kick()
+    try:
+        apply_static()
+    except Exception:
+        return "down"
+    return "static"
 
 
 def bring_up_network(try_dhcp, apply_static, kick, sleep_ms):
@@ -483,11 +559,15 @@ def _kick(wdt):
 
 
 def _init_wdt():
+    """基板の WDT。独自モジュールは使わない。"""
     try:
-        import tisly_wdt
+        import machine
     except ImportError:
         return None
-    return tisly_wdt.init_watchdog(WDT_TIMEOUT_MS)
+    try:
+        return machine.WDT(timeout=WDT_TIMEOUT_MS)
+    except Exception:
+        return None
 
 
 def _open_do_pins():
@@ -502,14 +582,23 @@ def _open_do_pins():
 
 
 def _paint(kind):
+    """RGB は基板の neopixel だけ。
+    独自ファイルは import しない。
+    """
     try:
-        import tisly_rgb
+        import neopixel
+        from machine import Pin
     except ImportError:
         return
+    color = (0, 40, 0) if kind == "ok" else (40, 0, 0)
+    if kind == "boot":
+        color = (0, 0, 40)
     try:
-        tisly_rgb.set_status(kind)
+        pixel = neopixel.NeoPixel(Pin(2), 1)
+        pixel[0] = color
+        pixel.write()
     except Exception:
-        pass
+        return
 
 
 def _flag_exists():
@@ -550,6 +639,140 @@ def _machine_cause():
     return "UNKNOWN"
 
 
+def _pulse_rst(kick, sleep_ms):
+    """RST を Low にして戻す。
+    待ちは 400ms で給餌する。
+    """
+    from machine import Pin
+
+    pin = Pin(W5500_RST, Pin.OUT)
+    pin.value(0)
+    sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms, RECOVER_SLICE_MS)
+    pin.value(1)
+    sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms, RECOVER_SLICE_MS)
+
+
+def _open_nic(kick, sleep_ms):
+    """W5500 を起こす。失敗は None。"""
+    try:
+        import network
+        from machine import Pin, SPI
+    except ImportError:
+        return None
+    try:
+        _pulse_rst(kick, sleep_ms)
+    except Exception:
+        pass
+    try:
+        if hasattr(network, "LAN"):
+            return network.LAN()
+    except Exception:
+        pass
+    try:
+        if not hasattr(network, "WIZNET5K"):
+            return None
+        spi = SPI(
+            W5500_SPI_ID,
+            baudrate=2000000,
+            polarity=0,
+            phase=0,
+            sck=Pin(W5500_SCK),
+            mosi=Pin(W5500_MOSI),
+            miso=Pin(W5500_MISO),
+        )
+        try:
+            return network.WIZNET5K(
+                spi, Pin(W5500_CS), Pin(W5500_RST), Pin(W5500_INT)
+            )
+        except TypeError:
+            return network.WIZNET5K(
+                spi, Pin(W5500_CS), Pin(W5500_RST)
+            )
+    except Exception:
+        return None
+
+
+def _link_ready(nic):
+    try:
+        if nic is None or not nic.isconnected():
+            return False
+        ip = nic.ifconfig()[0]
+    except Exception:
+        return False
+    return bool(ip) and ip != "0.0.0.0"
+
+
+def _start_dhcp(nic):
+    if nic is None:
+        return
+    try:
+        nic.ifconfig("dhcp")
+    except TypeError:
+        nic.ifconfig(
+            ("0.0.0.0", "255.255.255.0", "0.0.0.0", "8.8.8.8")
+        )
+
+
+def _apply_static_nic(nic, config):
+    if nic is None:
+        return
+    nic.ifconfig(fallback_static(config))
+
+
+def _bring_link(nic, kick, sleep_ms, config):
+    """DHCP 10 秒のあと固定 IP。"""
+    return recover_nic(
+        nic,
+        kick,
+        sleep_ms,
+        lambda: _pulse_rst(kick, sleep_ms),
+        lambda: _start_dhcp(nic),
+        lambda: _link_ready(nic),
+        lambda: _apply_static_nic(nic, config),
+    )
+
+
+def api_ok(config, kick):
+    """疎通は 3 秒で切る。
+    ソケットは必ず閉じる。
+    Flash へは書かない。
+    """
+    kick()
+    if config is None:
+        return False
+    host = str(getattr(config, "API_HOST", "tisly.jp"))
+    port = int(getattr(config, "API_PORT", 443))
+    sock = None
+    try:
+        import socket
+
+        socket.setdefaulttimeout(3)
+        sock = socket.socket()
+        try:
+            sock.settimeout(3)
+        except Exception:
+            pass
+        kick()
+        sock.connect((host, port))
+        kick()
+        return True
+    except Exception:
+        return False
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+        try:
+            import gc
+
+            gc.collect()
+        except Exception:
+            pass
+        kick()
+
+
 def main():
     """実機の入口。ホストでは何もしない。
     通信の前に全 DO を切る。
@@ -576,21 +799,13 @@ def main():
     _paint("boot")
     config = load_site_config()
     # ネットワーク失敗でもリレー監視は続ける。
-    try:
-        from ethernet_init import ethernet_init
-
-        ethernet_init(
-            static=fallback_static(config),
-            kick=kick,
-            timeout_sec=10,
-            wait_for_ip=True,
-        )
-    except Exception:
-        pass
+    nic = _open_nic(kick, time.sleep_ms)
+    _bring_link(nic, kick, time.sleep_ms, config)
     reason = reset_reason(_flag_exists(), _machine_cause())
     boot_ms = time.ticks_ms()
     last_hb = None
     last_ntp = None
+    link_fails = 0
     limiter = OutputLimiter(channel_roles(config))
     window = BeamWindow()
     while True:
@@ -614,15 +829,17 @@ def main():
             body = build_heartbeat(boot_ms, now, reason, temp)
             body["ota_engine"] = OTA_ENGINE
             last_hb = now
-            _paint("ok")
-            try:
-                import tisly_ota
-
-                tisly_ota.maybe_update(
-                    None, config, kick, False, None
-                )
-            except Exception:
-                pass
+            reached = api_ok(config, kick)
+            link_fails, action = note_link_result(link_fails, reached)
+            if action == "reinit":
+                nic = _open_nic(kick, time.sleep_ms)
+                _bring_link(nic, kick, time.sleep_ms, config)
+            elif action == "reset":
+                try:
+                    machine.reset()
+                except Exception:
+                    pass
+            _paint("ok" if reached else "error")
         for channel in range(1, DO_COUNT + 1):
             if not limiter.allow(channel, pins[channel].value(), now):
                 pins[channel].value(0)
