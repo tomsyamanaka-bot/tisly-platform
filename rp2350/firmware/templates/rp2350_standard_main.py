@@ -10,7 +10,12 @@ config.py は物件固有のため、OTA でも触らない。
 
 JST_OFFSET_SEC = 32400
 WDT_TIMEOUT_MS = 8000
-OTA_SOCKET_TIMEOUT_SEC = 4
+OTA_SOCKET_TIMEOUT_SEC = 3
+SOCKET_TIMEOUT_SEC = 3
+DNS_TTL_MS = 6 * 60 * 60 * 1000
+DNS_FAIL_LIMIT = 3
+NTP_PERIOD_MS = 6 * 60 * 60 * 1000
+SLEEP_SLICE_MS = 400
 OTA_ENGINE = "stream"
 OTA_REBOOT_FLAG = ".ota_reboot"
 BOOT_WAIT_MS = 2000
@@ -85,14 +90,84 @@ def force_outputs_off(write_do):
 
 
 def arm_ota_socket(socket_mod, seconds=None):
-    """OTA の待ちは 4 秒。3〜5 秒の範囲。"""
+    """待ちは 3 秒以下。
+    8 秒の WDT には届かせない。
+    """
     sec = OTA_SOCKET_TIMEOUT_SEC if seconds is None else int(seconds)
-    if sec < 3:
+    if sec < 2:
+        sec = 2
+    if sec > 3:
         sec = 3
-    if sec > 5:
-        sec = 5
     socket_mod.setdefaulttimeout(sec)
     return sec
+
+
+_DNS = {}
+
+
+def sleep_slices(total_ms, kick, sleep_ms, slice_ms=None):
+    """1 秒以上まとめない。
+    400ms ごとに給餌する。
+    """
+    left = int(total_ms)
+    step = SLEEP_SLICE_MS if slice_ms is None else int(slice_ms)
+    if step < 200:
+        step = 200
+    if step > 500:
+        step = 500
+    while left > 0:
+        kick()
+        chunk = step if left > step else left
+        sleep_ms(chunk)
+        left -= chunk
+    kick()
+
+
+def dns_lookup(host, now_ms, resolve):
+    """TTL 6 時間。失敗 3 回で引き直す。
+    結果はメモリだけ。Flash へは書かない。
+    """
+    row = _DNS.get(host)
+    if row and int(row.get("fails", 0)) < DNS_FAIL_LIMIT:
+        age = int(now_ms) - int(row.get("at", 0))
+        if row.get("ip") and 0 <= age < DNS_TTL_MS:
+            return row["ip"]
+    ip = resolve(host)
+    _DNS[host] = {"ip": ip, "at": int(now_ms), "fails": 0}
+    return ip
+
+
+def dns_fail(host):
+    """連続 3 回でキャッシュを捨てる。"""
+    row = _DNS.get(host)
+    if row is None:
+        _DNS[host] = {"ip": None, "at": 0, "fails": 1}
+        return 1
+    fails = int(row.get("fails", 0)) + 1
+    row["fails"] = fails
+    if fails >= DNS_FAIL_LIMIT:
+        _DNS.pop(host, None)
+    return fails
+
+
+def close_and_collect(close, collect):
+    """ソケットを閉じてから GC する。"""
+    try:
+        close()
+    finally:
+        collect()
+
+
+def ntp_due(last_ms, now_ms):
+    """起動時と 6 時間ごと。"""
+    if last_ms is None:
+        return True
+    return int(now_ms) - int(last_ms) >= NTP_PERIOD_MS
+
+
+def clear_dns():
+    """テスト用。通常ループでは呼ばない。"""
+    _DNS.clear()
 
 
 def mark_ota_reboot(write_text):
@@ -515,11 +590,25 @@ def main():
     reason = reset_reason(_flag_exists(), _machine_cause())
     boot_ms = time.ticks_ms()
     last_hb = None
+    last_ntp = None
     limiter = OutputLimiter(channel_roles(config))
     window = BeamWindow()
     while True:
         kick()
         now = time.ticks_ms()
+        if ntp_due(last_ntp, now):
+            kick()
+            try:
+                import ntptime
+                import socket
+
+                arm_ota_socket(socket, 2)
+                ntptime.timeout = 2
+                ntptime.settime()
+            except Exception:
+                pass
+            kick()
+            last_ntp = now
         if heartbeat_due(last_hb, now):
             temp = None
             body = build_heartbeat(boot_ms, now, reason, temp)

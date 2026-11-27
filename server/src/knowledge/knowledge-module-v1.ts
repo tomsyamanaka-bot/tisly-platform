@@ -170,6 +170,10 @@ import {
   getMmwaveGpio44ModuleSeedItemsV1,
 } from "./knowledge-mmwave-gpio44-seed-v1.js";
 import {
+  WDT_HANG_GUARD_MODULE_SEED_IDS,
+  getWdtHangGuardModuleSeedItemsV1,
+} from "./knowledge-wdt-hang-guard-seed-v1.js";
+import {
   DEPLOY_OTA_MODULE_SEED_IDS,
   getDeployOtaModuleSeedItemsV1,
 } from "./knowledge-deploy-ota-seed-v1.js";
@@ -2174,6 +2178,48 @@ function mergeDeployOtaSeed(
 }
 
 /**
+ * WDT ハング根絶を末尾追記。既存項目は消さない。
+ */
+function mergeWdtHangSeed(
+  items: KnowledgeModuleItemV1[]
+): { items: KnowledgeModuleItemV1[]; changed: boolean } {
+  const seedIds = new Set<string>(WDT_HANG_GUARD_MODULE_SEED_IDS);
+  const seeds = getWdtHangGuardModuleSeedItemsV1();
+  const next = [...items];
+  let changed = false;
+
+  for (const seed of seeds) {
+    if (!seedIds.has(seed.id)) continue;
+    const index = next.findIndex((item) => item.id === seed.id);
+    if (index < 0) {
+      next.push({ ...seed });
+      changed = true;
+      continue;
+    }
+    const existing = next[index];
+    const same =
+      existing.title === seed.title &&
+      existing.summary === seed.summary &&
+      existing.body === seed.body &&
+      existing.genre === seed.genre &&
+      tagsContainAll(existing.tags, seed.tags);
+    if (!same) {
+      next[index] = {
+        ...existing,
+        title: seed.title,
+        summary: seed.summary,
+        body: seed.body,
+        genre: seed.genre,
+        tags: mergeKeepExtraTags(existing.tags, seed.tags),
+      };
+      changed = true;
+    }
+  }
+
+  return { items: next, changed };
+}
+
+/**
  * 保守セーフティ3点を末尾追記。既存項目は消さない。
  */
 function mergeOpsSafetySeed(
@@ -2570,7 +2616,8 @@ function readAll(): KnowledgeModuleItemV1[] {
   const mergedSignal = mergeSiteSignalSeed(mergedAstro.items);
   const mergedLifecycle = mergeSiteLifecycleSeed(mergedSignal.items);
   const mergedMmwave = mergeMmwaveGpio44Seed(mergedLifecycle.items);
-  const mergedGenre = mergeUnifiedGenreBindings(mergedMmwave.items);
+  const mergedWdt = mergeWdtHangSeed(mergedMmwave.items);
+  const mergedGenre = mergeUnifiedGenreBindings(mergedWdt.items);
   if (
     mergedFab.changed ||
     mergedPh.changed ||
@@ -2621,6 +2668,7 @@ function readAll(): KnowledgeModuleItemV1[] {
     mergedSignal.changed ||
     mergedLifecycle.changed ||
     mergedMmwave.changed ||
+    mergedWdt.changed ||
     mergedGenre.changed
   ) {
     writeAll(mergedGenre.items);

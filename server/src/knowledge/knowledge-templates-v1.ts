@@ -49,6 +49,7 @@ import { seedLeakageCurrentStandardKnowledgeCardsV1 } from "./knowledge-leakage-
 import { seedUiuxDesignStandardKnowledgeCardsV1 } from "./knowledge-uiux-design-standard-seed-v1.js";
 import { seedMatrixLidarHeatmapKnowledgeCardsV1 } from "./knowledge-matrix-lidar-heatmap-seed-v1.js";
 import { seedMmwaveGpio44KnowledgeCardsV1 } from "./knowledge-mmwave-gpio44-seed-v1.js";
+import { seedWdtHangGuardKnowledgeCardsV1 } from "./knowledge-wdt-hang-guard-seed-v1.js";
 import { seedDeployOtaKnowledgeCardsV1 } from "./knowledge-deploy-ota-seed-v1.js";
 import { seedOpsSafetyKnowledgeCardsV1 } from "./knowledge-ops-safety-seed-v1.js";
 import { seedDoGuardKnowledgeCardsV1 } from "./knowledge-do-guard-seed-v1.js";
@@ -230,6 +231,7 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
   astroRecoveryCreated: number;
   siteSignalCreated: number;
   siteLifecycleCreated: number;
+  wdtHangGuardCreated: number;
 } {
   const plc = seedPlcKnowledgeTemplatesV1();
   const rp = seedRpKnowledgeTemplatesV1();
@@ -272,6 +274,7 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
   const uiuxDesignStandard = seedUiuxDesignStandardKnowledgeCardsV1();
   const matrixLidarHeatmap = seedMatrixLidarHeatmapKnowledgeCardsV1();
   const mmwaveGpio44 = seedMmwaveGpio44KnowledgeCardsV1();
+  const wdtHangGuard = seedWdtHangGuardKnowledgeCardsV1();
   const deployOta = seedDeployOtaKnowledgeCardsV1();
   const opsSafety = seedOpsSafetyKnowledgeCardsV1();
   const doGuard = seedDoGuardKnowledgeCardsV1();
@@ -330,5 +333,6 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
     astroRecoveryCreated: astroRecovery.length,
     siteSignalCreated: siteSignal.length,
     siteLifecycleCreated: siteLifecycle.length,
+    wdtHangGuardCreated: wdtHangGuard.length,
   };
 }

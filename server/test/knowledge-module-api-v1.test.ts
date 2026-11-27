@@ -1748,6 +1748,25 @@ describe("knowledge-module-v1 store", () => {
     assert.ok(lidar);
   });
 
+  it("listKnowledgeModuleItemsV1 appends WDT hang guard seed", () => {
+    cleanupModuleData();
+    const listed = listKnowledgeModuleItemsV1();
+    const card = listed.find((x) => x.id === "kn-seed-wdt-hang-guard-001");
+    assert.ok(card);
+    assert.equal(
+      card!.title,
+      "【安定化標準】RP2350 WDTハング根絶仕様（3秒タイムアウト・DNSキャッシュ・ソケット完全解放・分割sleep）"
+    );
+    assert.ok(card!.tags.includes("#WDT対策"));
+    assert.ok(card!.tags.includes("#通信安定化"));
+    assert.ok(card!.tags.includes("#W5500"));
+    assert.ok(card!.tags.includes("#RP2350"));
+    assert.ok(card!.tags.includes("#全物件標準"));
+    assert.ok(card!.tags.includes("#TiSLY_Core"));
+    const deploy = listed.find((x) => x.id === "kn-seed-deploy-ota-all-sites-001");
+    assert.ok(deploy);
+  });
+
   it("seedDeployOtaKnowledgeCardsV1 upserts searchable cards", () => {
     seedDeployOtaKnowledgeCardsV1();
     const card = getKnowledgeCardV1("OPS-DEPLOY-OTA-ALL-SITES-001");

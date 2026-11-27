@@ -166,8 +166,8 @@ def test_ota_flag_and_query():
         seen["sec"] = sec
 
     sock.setdefaulttimeout = setdefaulttimeout
-    assert std.arm_ota_socket(sock) == 4
-    assert seen["sec"] == 4
+    assert std.arm_ota_socket(sock) == 3
+    assert seen["sec"] == 3
 
 
 def test_boot_wait_and_dhcp_kick():
@@ -221,6 +221,38 @@ def test_host_main_does_not_touch_outputs():
     std.main()
 
 
+def test_wdt_guard_slices_dns_and_ntp():
+    sleeps = []
+    kicks = []
+    std.sleep_slices(
+        1000,
+        lambda: kicks.append("k"),
+        lambda ms: sleeps.append(ms),
+    )
+    assert sleeps == [400, 400, 200]
+    assert all(ms <= 500 for ms in sleeps)
+    assert kicks
+    std.clear_dns()
+    assert std.dns_lookup("tisly.jp", 0, lambda _host: "203.0.113.10") == "203.0.113.10"
+    assert std.dns_lookup("tisly.jp", 1000, lambda _host: "203.0.113.99") == "203.0.113.10"
+    std.dns_fail("tisly.jp")
+    std.dns_fail("tisly.jp")
+    assert std.dns_lookup("tisly.jp", 2000, lambda _host: "203.0.113.99") == "203.0.113.10"
+    std.dns_fail("tisly.jp")
+    assert std.dns_lookup("tisly.jp", 3000, lambda _host: "203.0.113.99") == "203.0.113.99"
+    assert std.ntp_due(None, 0) is True
+    assert std.ntp_due(0, 300000) is False
+    assert std.ntp_due(0, 6 * 60 * 60 * 1000) is True
+    closed = []
+    collected = []
+    std.close_and_collect(lambda: closed.append(1), lambda: collected.append(1))
+    assert closed == [1]
+    assert collected == [1]
+    assert std.JST_OFFSET_SEC == 32400
+    limiter = std.OutputLimiter()
+    assert limiter.allow(1, True, 0) is True
+
+
 if __name__ == "__main__":
     test_jst_adds_nine_hours_once()
     test_boot_cuts_every_output_first()
@@ -234,4 +266,5 @@ if __name__ == "__main__":
     test_boot_wait_and_dhcp_kick()
     test_heartbeat_starts_at_zero_then_five_minutes()
     test_host_main_does_not_touch_outputs()
+    test_wdt_guard_slices_dns_and_ntp()
     print("rp2350 standard template ok")

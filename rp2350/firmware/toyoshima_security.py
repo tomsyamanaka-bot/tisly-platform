@@ -121,7 +121,7 @@ BOARD_TEMP_FAN_OFF_C = 40.0
 # 照明 DO1〜DO3・解錠 CH1 は使わない
 FAN_CH = 8
 # ロジック版（OTA カード / heartbeat が参照）
-FIRMWARE_LOGIC_VERSION = "1.2.75"
+FIRMWARE_LOGIC_VERSION = "1.2.76"
 # リレー CH → GPIO（Waveshare RO1〜RO8 = GPIO17〜24）
 # 実際の machine.Pin 生成は main.py の BOARD_CH_GPIO。
 # ここは参照用の正の写しで、ズレ検知テストが参照する。
@@ -340,25 +340,45 @@ class ToyoshimaBaseController:
             except Exception:
                 pass
 
-    def sync_ntp_clock(self):
+    def sync_ntp_clock(self, kick=None):
         """NTP で RTC を UTC にする。失敗しても点灯ループは止めない。
 
         settime() の直後に time.time() + 32400 を読み、JST として確定する。
-        9 時間は RTC へ足さない。心拍のたびに settime し直しても、
+        9 時間は RTC へ足さない。待ちは 2 秒。
         判定側が毎回 +32400 するので UTC へ戻らない。
         """
+        def _feed():
+            if kick is None:
+                return
+            try:
+                kick()
+            except Exception:
+                pass
+
+        _feed()
         try:
             import ntptime
         except Exception:
+            _feed()
             return False
         try:
             try:
                 ntptime.timeout = 2
             except Exception:
                 pass
+            try:
+                import socket
+
+                socket.setdefaulttimeout(2)
+            except Exception:
+                pass
+            self._bind_ntp_host(ntptime)
+            _feed()
             ntptime.settime()
+            _feed()
             utc_sec = int(time.time())
         except Exception:
+            _feed()
             return False
         # 再同期で settime しても UTC のまま。
         # ここで 32400 を時計へ足すと昼夜が反転する。
@@ -372,6 +392,38 @@ class ToyoshimaBaseController:
         except Exception:
             pass
         return True
+
+    def _bind_ntp_host(self, ntptime_mod):
+        """実機だけ、名前を IP にしてから同期する。
+        失敗しても settime は短い待ちで一度試す。
+        """
+        try:
+            import sys
+
+            impl = getattr(sys, "implementation", None)
+            if not impl or getattr(impl, "name", "") != "micropython":
+                return
+        except Exception:
+            return
+        host = str(getattr(ntptime_mod, "host", "pool.ntp.org") or "")
+        parts = host.split(".")
+        if len(parts) == 4 and all(part.isdigit() for part in parts):
+            return
+        try:
+            import socket
+            import tisly_net_guard as guard
+
+            ip = guard.resolve_host(
+                host or "pool.ntp.org",
+                123,
+                lambda name, port: socket.getaddrinfo(
+                    name, port, 0, socket.SOCK_DGRAM
+                ),
+            )
+            if ip:
+                ntptime_mod.host = ip
+        except Exception:
+            return
 
     def _jst_epoch_sec(self):
         """評価に使う秒。NTP の UTC へ必ず 32400 を足した JST。"""
@@ -2177,21 +2229,23 @@ def send_toyoshima_event(http_post, building, di, message, site_id=None, device_
 
 
 def _sleep_heartbeat_retry(kick_wdt=None):
+    """再試行の待ち。合計は 10 秒。
+    400ms ごとに給餌する。
+    1 秒の sleep は使わない。
     """
-    再試行前に 10 秒待つ。
-    WDT がある場合は 1 秒ごとにキックして
-    8 秒タイムアウトでの誤リブートを防ぐ。
-    """
-    remaining = HEARTBEAT_RETRY_WAIT_SEC
-    while remaining > 0:
+    left = int(HEARTBEAT_RETRY_WAIT_SEC * 1000)
+    while left > 0:
         if kick_wdt:
             try:
                 kick_wdt()
             except Exception:
                 pass
-        chunk = 1 if remaining >= 1 else remaining
-        time.sleep(chunk)
-        remaining -= chunk
+        step = 400 if left >= 400 else left
+        try:
+            time.sleep_ms(step)
+        except Exception:
+            time.sleep(step / 1000.0)
+        left -= step
 
 
 def send_heartbeat_with_retry(send_fn, building=None, kick_wdt=None):
@@ -2262,7 +2316,11 @@ async def send_heartbeat_with_retry_async(send_fn, building="main"):
                     HEARTBEAT_RETRY_MAX,
                 )
             )
-            await asyncio.sleep(HEARTBEAT_RETRY_WAIT_SEC)
+            left = HEARTBEAT_RETRY_WAIT_SEC
+            while left > 0:
+                step = 0.4 if left > 0.4 else left
+                await asyncio.sleep(step)
+                left -= step
     if last_exc is not None:
         print(
             "[豊島邸 security] give up until next 5min:",
@@ -2298,7 +2356,11 @@ async def heartbeat_loop(send_heartbeat, building="main"):
     # 待機ループ前に即時送信（電源投入時の即時オンライン復帰）
     run_boot_heartbeat_once(send_heartbeat, building)
     while True:
-        await asyncio.sleep(HEARTBEAT_INTERVAL_SEC)
+        left_ms = int(HEARTBEAT_INTERVAL_SEC * 1000)
+        while left_ms > 0:
+            step = 400 if left_ms >= 400 else left_ms
+            await asyncio.sleep_ms(step)
+            left_ms -= step
         try:
             await send_heartbeat_with_retry_async(
                 send_heartbeat, building

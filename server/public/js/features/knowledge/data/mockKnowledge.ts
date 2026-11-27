@@ -2548,3 +2548,34 @@ export const MOCK_SITE_LIFECYCLE_ITEMS: KnowledgeItem[] = [
     ].join("\n"),
   },
 ];
+
+export const WDT_HANG_GUARD_KNOWLEDGE_TITLES = [
+  "【安定化標準】RP2350 WDTハング根絶仕様（3秒タイムアウト・DNSキャッシュ・ソケット完全解放・分割sleep）",
+] as const;
+
+/** WDT ハング根絶（末尾追記） */
+export const MOCK_WDT_HANG_GUARD_ITEMS: KnowledgeItem[] = [
+  {
+    id: "kn-seed-wdt-hang-guard-001",
+    title: WDT_HANG_GUARD_KNOWLEDGE_TITLES[0],
+    summary:
+      "無人時間帯に数時間おきに発生するWDT強制リセットを防ぐため、0.5秒刻みの給餌付きsleep、全通信3秒タイムアウト＆finallyソケット解放＋GC、接続先DNSのメモリキャッシュ、NTP同期の短タイムアウト化を全物件標準テンプレートへ統合した安定化仕様。",
+    genre: "IOT関連",
+    tags: [
+      "#WDT対策",
+      "#通信安定化",
+      "#W5500",
+      "#RP2350",
+      "#全物件標準",
+      "#TiSLY_Core",
+    ],
+    pdf_url: null,
+    createdAt: "2026-11-27T00:00:00.000Z",
+    body: [
+      "400ms ごとに給餌する。1秒以上の sleep は使わない。",
+      "通信は 3 秒で切り、ソケットを閉じてから GC する。",
+      "DNS はメモリに 6 時間。失敗 3 回で引き直す。",
+      "NTP は起動時と 6 時間ごと。失敗しても時計は維持する。",
+    ].join("\n"),
+  },
+];

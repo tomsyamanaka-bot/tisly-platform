@@ -384,6 +384,9 @@ input_states = {str(i): "off" for i in range(1, 9)}
 _lan = None
 _security = None
 _wdt = None
+_netguard = False
+_last_ntp_ms = None
+_dns_wrapped = False
 _rgb = None
 _rgb_blink_on = False
 _boot_ms = time.ticks_ms()
@@ -670,7 +673,17 @@ def init_ethernet():
     try:
         from ethernet_init import ethernet_init
 
-        ifconfig = ethernet_init()
+        ifconfig = ethernet_init(
+            static=(
+                str(getattr(config, "STATIC_IP", "192.168.1.235")),
+                str(getattr(config, "STATIC_MASK", "255.255.255.0")),
+                str(getattr(config, "STATIC_GATEWAY", "192.168.1.1")),
+                str(getattr(config, "STATIC_DNS", "8.8.8.8")),
+            ),
+            kick=lambda: kick_watchdog(_wdt),
+            timeout_sec=6,
+            wait_for_ip=True,
+        )
         if ifconfig and ifconfig[0] and ifconfig[0] != "0.0.0.0":
             return ifconfig
     except ImportError:
@@ -678,6 +691,112 @@ def init_ethernet():
     except Exception as e:
         log_error("ethernet_init: {}".format(e))
     return None
+
+
+def _load_netguard():
+    """通信ガード。無いときは None。"""
+    global _netguard
+    if _netguard is not False:
+        return _netguard
+    try:
+        import tisly_net_guard as guard
+
+        _netguard = guard
+    except ImportError:
+        _netguard = None
+    return _netguard
+
+
+def _kick():
+    try:
+        kick_watchdog(_wdt)
+    except Exception:
+        pass
+
+
+def _install_dns_cache():
+    """接続先はメモリに残す。
+    Flash へは書かない。
+    失敗 3 回で捨てて引き直す。
+    """
+    global _dns_wrapped
+    if _dns_wrapped:
+        return
+    guard = _load_netguard()
+    if guard is None:
+        return
+    try:
+        import socket
+    except Exception:
+        return
+    raw = socket.getaddrinfo
+
+    def wrapped(host, port, *args):
+        _kick()
+        try:
+            socket.setdefaulttimeout(EVENT_HTTP_TIMEOUT_SEC)
+        except Exception:
+            pass
+        name = str(host)
+        cached = None
+        try:
+            cached = guard.cached_ip(name)
+        except Exception:
+            cached = None
+        if cached:
+            _kick()
+            return [(2, 1, 0, "", (cached, port))]
+        _kick()
+        try:
+            infos = raw(host, port, *args)
+        except Exception:
+            try:
+                socket._tisly_dns_failed = True
+            except Exception:
+                pass
+            try:
+                guard.note_fail(name)
+            except Exception:
+                pass
+            raise
+        _kick()
+        try:
+            sockaddr = infos[0][-1]
+            ip = sockaddr[0] if isinstance(sockaddr, tuple) else sockaddr
+            guard.remember(name, ip)
+        except Exception:
+            pass
+        return infos
+
+    socket.getaddrinfo = wrapped
+    _dns_wrapped = True
+
+
+def _maybe_sync_ntp(force=False):
+    """NTP は起動時と 6 時間ごと。
+    失敗しても次の周期まで今の時計。
+    """
+    global _last_ntp_ms
+    if _security is None or not get_ip():
+        return
+    guard = _load_netguard()
+    now = guard.now_ms() if guard is not None else 0
+    if (
+        not force
+        and guard is not None
+        and not guard.ntp_due(_last_ntp_ms, now)
+    ):
+        return
+    _kick()
+    try:
+        _security.sync_ntp_clock(kick=_kick)
+    except Exception as exc:
+        log_error("ntp: {}".format(exc))
+    _kick()
+    if guard is not None:
+        _last_ntp_ms = guard.now_ms()
+    else:
+        _last_ntp_ms = 1
 
 
 def get_ip():
@@ -689,19 +808,27 @@ def get_ip():
                     return cfg[0]
         except Exception:
             pass
+    sock = None
     try:
         import socket
 
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            s.connect(("8.8.8.8", 80))
-            ip = s.getsockname()[0]
-            if ip and ip != "0.0.0.0":
-                return ip
-        finally:
-            s.close()
+            sock.settimeout(2)
+        except Exception:
+            pass
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if ip and ip != "0.0.0.0":
+            return ip
     except Exception as e:
         log_error("IP detect: {}".format(e))
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
     return None
 
 
@@ -716,8 +843,8 @@ def _http_headers(content_type=None):
     return headers
 
 
-# /event は WDT 8秒より短いタイムアウトで切る
-EVENT_HTTP_TIMEOUT_SEC = 2.5
+# 通信は 3 秒で切る。WDT の 8 秒より前に戻る。
+EVENT_HTTP_TIMEOUT_SEC = 3
 
 
 def _split_api_base(url):
@@ -750,18 +877,164 @@ def _read_http_status(header_bytes):
     return 0
 
 
-def http_post_timed(path, payload, timeout_sec=EVENT_HTTP_TIMEOUT_SEC):
-    """生ソケット POST。タイムアウトで必ず戻る。"""
+def _decode_http(raw):
+    """本文を文字列にする。失敗は空。"""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw
     try:
-        kick_watchdog(_wdt)
+        return raw.decode("utf-8")
     except Exception:
-        pass
+        try:
+            return raw.decode("latin-1")
+        except Exception:
+            return ""
+
+
+def _http_raw(method, path, body_bytes, timeout_sec):
+    """GET と POST。待ちは 3 秒。
+    成否にかかわらずソケットを閉じ、
+    そのあと GC する。
+    """
+    _kick()
+    _install_dns_cache()
+    guard = _load_netguard()
+    try:
+        import socket
+    except Exception as exc:
+        log_error("socket import: {}".format(exc))
+        return None, 0
+    host, port, use_ssl = _split_api_base(
+        getattr(config, "API_BASE", "https://tisly.jp")
+    )
+    if guard is not None:
+        timeout_sec = guard.arm_timeout(socket, seconds=timeout_sec)
+    else:
+        if timeout_sec is None or timeout_sec > 3:
+            timeout_sec = 3
+        try:
+            socket.setdefaulttimeout(timeout_sec)
+        except Exception:
+            pass
+    token = getattr(config, "REMOTE_TEST_TOKEN", "")
+    sock = None
+    ok = False
+    dns_failed = False
+    try:
+        _kick()
+        try:
+            infos = socket.getaddrinfo(
+                host, port, 0, socket.SOCK_STREAM
+            )
+        except Exception:
+            dns_failed = True
+            raise
+        addr = infos[0][-1]
+        sock = socket.socket()
+        try:
+            sock.settimeout(timeout_sec)
+        except Exception:
+            pass
+        _kick()
+        sock.connect(addr)
+        _kick()
+        if use_ssl:
+            import ssl
+
+            try:
+                sock = ssl.wrap_socket(sock, server_hostname=host)
+            except TypeError:
+                sock = ssl.wrap_socket(sock)
+            try:
+                sock.settimeout(timeout_sec)
+            except Exception:
+                pass
+            _kick()
+        payload = body_bytes or b""
+        if method == "GET":
+            head = (
+                "GET {} HTTP/1.0\r\n"
+                "Host: {}\r\n"
+                "Accept-Encoding: identity\r\n"
+                "X-Remote-Test-Token: {}\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+            ).format(path, host, token)
+            sock.send(head.encode())
+        else:
+            head = (
+                "POST {} HTTP/1.0\r\n"
+                "Host: {}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: {}\r\n"
+                "X-Remote-Test-Token: {}\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+            ).format(path, host, len(payload), token)
+            sock.send(head.encode() + payload)
+        raw = b""
+        while len(raw) < 8192:
+            _kick()
+            try:
+                piece = sock.recv(512)
+            except Exception:
+                break
+            if not piece:
+                break
+            raw += piece
+        sep = raw.find(b"\r\n\r\n")
+        if sep < 0:
+            status = _read_http_status(raw)
+            text = raw
+        else:
+            status = _read_http_status(raw[:sep])
+            text = raw[sep + 4 :]
+        ok = status == 200
+        _kick()
+        return text, status
+    except Exception as exc:
+        log_error("HTTP {}: {}".format(method, exc))
+        return None, 0
+    finally:
+        if not dns_failed and guard is not None:
+            try:
+                if ok:
+                    guard.note_ok(host)
+                else:
+                    guard.note_fail(host)
+            except Exception:
+                pass
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+        if guard is not None:
+            try:
+                guard.collect()
+            except Exception:
+                pass
+        else:
+            try:
+                import gc
+
+                gc.collect()
+            except Exception:
+                pass
+        _kick()
+
+
+def http_post_timed(path, payload, timeout_sec=EVENT_HTTP_TIMEOUT_SEC):
+    """生ソケット POST。3 秒で必ず戻る。"""
+    _kick()
     try:
         body = _json_dumps_safe(payload)
     except MemoryError as exc:
         log_error("event JSON mem: {}".format(exc))
         try:
             import gc
+
             gc.collect()
         except Exception:
             pass
@@ -775,122 +1048,22 @@ def http_post_timed(path, payload, timeout_sec=EVENT_HTTP_TIMEOUT_SEC):
         except Exception as exc:
             log_error("event encode: {}".format(exc))
             return None, 0
-    try:
-        import socket
-    except Exception as exc:
-        log_error("event socket import: {}".format(exc))
-        return None, 0
-    host, port, use_ssl = _split_api_base(
-        getattr(config, "API_BASE", "https://tisly.jp")
-    )
-    token = getattr(config, "REMOTE_TEST_TOKEN", "")
-    sock = None
-    try:
-        try:
-            socket.setdefaulttimeout(timeout_sec)
-        except Exception:
-            pass
-        try:
-            kick_watchdog(_wdt)
-        except Exception:
-            pass
-        infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
-        addr = infos[0][-1]
-        sock = socket.socket()
-        sock.settimeout(timeout_sec)
-        sock.connect(addr)
-        if use_ssl:
-            try:
-                import ssl
-                try:
-                    sock = ssl.wrap_socket(sock, server_hostname=host)
-                except TypeError:
-                    sock = ssl.wrap_socket(sock)
-            except Exception as ssl_exc:
-                log_error("event ssl: {}".format(ssl_exc))
-                raise
-            try:
-                sock.settimeout(timeout_sec)
-            except Exception:
-                pass
-        header = (
-            "POST {} HTTP/1.0\r\n"
-            "Host: {}\r\n"
-            "Content-Type: application/json\r\n"
-            "Content-Length: {}\r\n"
-            "X-Remote-Test-Token: {}\r\n"
-            "Connection: close\r\n"
-            "\r\n"
-        ).format(path, host, len(body), token)
-        sock.send(header.encode() + body)
-        raw = sock.recv(160)
-        status = _read_http_status(raw)
+    text, status = _http_raw("POST", path, body, timeout_sec)
+    if status:
         log("event HTTP {}".format(status))
-        return raw, status
-    except OSError as exc:
-        log_error("event socket: {}".format(exc))
-        return None, 0
-    except MemoryError as exc:
-        log_error("event mem: {}".format(exc))
-        try:
-            import gc
-            gc.collect()
-        except Exception:
-            pass
-        return None, 0
-    except Exception as exc:
-        log_error("event http: {}".format(exc))
-        return None, 0
-    finally:
-        if sock:
-            try:
-                sock.close()
-            except Exception:
-                pass
-        try:
-            kick_watchdog(_wdt)
-        except Exception:
-            pass
+    return text, status
 
 
 def http_get(path):
-    """命令と予備の取得。待ちは 4 秒で必ず戻る。
-
-    urequests が timeout を受け取れない版でも、
-    例外は捕まえて次のループでやり直す。
-    WDT の 8 秒より短いので、詰まりでは落ちない。
+    """命令と設定の取得。待ちは 3 秒。
+    前後で WDT を給餌する。
     """
-    if urequests is None:
-        log_error("urequests 未インストール")
-        return None, 0
-    try:
-        kick_watchdog(_wdt)
-    except Exception:
-        pass
-    url = config.API_BASE.rstrip("/") + path
-    res = None
-    try:
-        headers = _http_headers()
-        try:
-            res = urequests.get(url, headers=headers, timeout=4)
-        except TypeError:
-            res = urequests.get(url, headers=headers)
-        status = res.status_code
-        body = res.text
-        return body, status
-    except Exception as e:
-        log_error("HTTP: {}".format(e))
-        return None, 0
-    finally:
-        if res:
-            try:
-                res.close()
-            except Exception:
-                pass
-        try:
-            kick_watchdog(_wdt)
-        except Exception:
-            pass
+    _kick()
+    text, status = _http_raw(
+        "GET", path, None, EVENT_HTTP_TIMEOUT_SEC
+    )
+    _kick()
+    return _decode_http(text), status
 
 
 def _json_dumps_safe(payload):
@@ -915,65 +1088,15 @@ def _json_dumps_safe(payload):
 
 
 def http_post(path, payload):
-    """心拍と同じ経路で送り、/event だけ生ソケットへ落とす。"""
-    text, status = _http_post_requests(path, payload)
-    if status == 200:
-        return text, status
-    if str(path).find("/event") >= 0:
-        raw, timed = http_post_timed(path, payload)
-        if timed == 200:
-            return raw, timed
-        if status:
-            return text, status
-        return raw, timed
+    """心拍もイベントも 3 秒の生ソケット。"""
+    _kick()
+    text, status = http_post_timed(
+        path, payload, EVENT_HTTP_TIMEOUT_SEC
+    )
+    _kick()
+    if isinstance(text, bytes):
+        text = _decode_http(text)
     return text, status
-
-
-def _http_post_requests(path, payload):
-    """urequests の POST。例外は握って status 0 を返す。"""
-    if urequests is None:
-        log_error("urequests 未インストール")
-        return None, 0
-    url = config.API_BASE.rstrip("/") + path
-    res = None
-    try:
-        body = _json_dumps_safe(payload)
-        try:
-            res = urequests.post(
-                url,
-                headers=_http_headers("application/json"),
-                data=body,
-                timeout=4,
-            )
-        except TypeError:
-            res = urequests.post(
-                url,
-                headers=_http_headers("application/json"),
-                data=body,
-            )
-        status = res.status_code
-        text = res.text
-        return text, status
-    except MemoryError as e:
-        log_error("HTTP POST mem: {}".format(e))
-        try:
-            import gc
-            gc.collect()
-        except Exception:
-            pass
-        return None, 0
-    except OSError as e:
-        log_error("HTTP POST socket: {}".format(e))
-        return None, 0
-    except Exception as e:
-        log_error("HTTP POST: {}".format(e))
-        return None, 0
-    finally:
-        if res:
-            try:
-                res.close()
-            except Exception:
-                pass
 
 
 def set_ch_output(channel, on):
@@ -1447,6 +1570,21 @@ async def apply_manual_payload(payload):
         await exec_manual_do(cmd, duration_ms)
 
 
+async def _sleep_fed_ms(total_ms):
+    """長い点灯待ちを 400ms に割る。
+    合計秒数は変えない。
+    """
+    left = int(total_ms or 0)
+    if left < 0:
+        left = 0
+    while left > 0:
+        _kick()
+        step = 400 if left >= 400 else left
+        await asyncio.sleep_ms(step)
+        left -= step
+    _kick()
+
+
 async def _fallback_sensor_hold(cmd, duration_ms):
     """コントローラがタイマーを持てないときの消灯。点いたままにしない。"""
     channels = [1]
@@ -1464,7 +1602,7 @@ async def _fallback_sensor_hold(cmd, duration_ms):
 
     async def _off():
         try:
-            await asyncio.sleep_ms(ms)
+            await _sleep_fed_ms(ms)
         except Exception as exc:
             log_error("fallback off err: {}".format(exc))
         finally:
@@ -1506,7 +1644,7 @@ async def exec_manual_do(cmd, duration_ms=0):
         set_ch_output(ch, on)
         log("EXEC {} -> CH{} {}".format(cmd, ch, "ON" if on else "OFF"))
         if on and duration_ms > 0:
-            await asyncio.sleep_ms(int(duration_ms))
+            await _sleep_fed_ms(int(duration_ms))
             set_ch_output(ch, False)
         return True
     if cmd in ("bulk_on", "light_all_on"):
@@ -1519,7 +1657,7 @@ async def exec_manual_do(cmd, duration_ms=0):
             set_ch_output(3, True)
             log("EXEC bulk_on CH1+CH2+CH3")
         if duration_ms > 0:
-            await asyncio.sleep_ms(int(duration_ms))
+            await _sleep_fed_ms(int(duration_ms))
             set_ch_output(1, False)
             if _building() != "detached":
                 set_ch_output(2, False)
@@ -1541,7 +1679,7 @@ async def exec_manual_do(cmd, duration_ms=0):
         ms = duration_ms if duration_ms > 0 else 15000
         set_ch_output(ch, True)
         log("EXEC {} CH{} {}ms".format(cmd, ch, ms))
-        await asyncio.sleep_ms(int(ms))
+        await _sleep_fed_ms(int(ms))
         set_ch_output(ch, False)
         return True
     return False
@@ -1618,6 +1756,7 @@ def _safe_mode_loop(reason):
         pass
 
     cycle = 0
+    _install_dns_cache()
     while True:
         kick_watchdog(_wdt)
         set_rgb_status("safe")
@@ -1640,9 +1779,16 @@ def _safe_mode_loop(reason):
                     log_error("safe OTA: {}".format(exc))
             log("safe cycle {} hb={}".format(cycle, "ok" if ok else "ng"))
         cycle += 1
-        for _i in range(30):
-            kick_watchdog(_wdt)
-            time.sleep_ms(1000)
+        guard = _load_netguard()
+        if guard is not None:
+            guard.sleep_fed(30000, lambda: kick_watchdog(_wdt))
+        else:
+            left = 30000
+            while left > 0:
+                kick_watchdog(_wdt)
+                step = 400 if left >= 400 else left
+                time.sleep_ms(step)
+                left -= step
 
 
 async def async_main():
@@ -1683,6 +1829,7 @@ async def async_main():
     wdt_ms = int(getattr(config, "WDT_TIMEOUT_MS", WDT_TIMEOUT_MS))
     _wdt = init_watchdog(wdt_ms)
     kick_watchdog(_wdt)
+    _install_dns_cache()
 
     _boot_do_off()
 
@@ -1765,13 +1912,9 @@ async def async_main():
     )
     poll_counter = 0
 
-    # 起動直後に NTP。settime は UTC のまま。判定側が +32400 する。
-    kick_watchdog(_wdt)
-    if get_ip() and _security is not None:
-        try:
-            _security.sync_ntp_clock()
-        except Exception as ntp_exc:
-            log_error("ntp: {}".format(ntp_exc))
+    # 起動時だけ NTP。以降は 6 時間ごと。
+    # settime は UTC のまま。判定は +32400。
+    _maybe_sync_ntp(True)
 
     # 起動直後に 1 発目 heartbeat を即時送信（0 秒・待機ループ前）
     kick_watchdog(_wdt)
@@ -1861,13 +2004,9 @@ async def async_main():
         if time.ticks_diff(now, next_heartbeat_ms) >= 0:
             if not get_ip():
                 ensure_network_or_retry()
-            # 心拍の直前に NTP を取り直す。失敗してもリレー判定は続ける。
-            # settime 後の RTC は UTC。夜間判定は time.time()+32400。
-            if get_ip() and _security is not None:
-                try:
-                    _security.sync_ntp_clock()
-                except Exception as ntp_exc:
-                    log_error("ntp: {}".format(ntp_exc))
+            # NTP は 6 時間ごと。失敗してもリレーは続ける。
+            # settime 後の RTC は UTC。判定は +32400。
+            _maybe_sync_ntp(False)
             # 失敗時は 10 秒×最大 3 回。
             # 全滅しても次の 5 分周期まで待つ。
             try:
@@ -1898,10 +2037,17 @@ async def async_main():
 
 def run():
     """どんな例外でも赤固定にせずセーフモードへ退避する。"""
-    # USB と LAN チップが安定するまで 2 秒待つ。
-    # WDT を始める前なので、この待ちは給餌しない。
+    # 起動待ちは 400ms 刻み。1 秒の sleep は使わない。
     try:
-        time.sleep(2)
+        guard = _load_netguard()
+        if guard is not None:
+            guard.sleep_fed(2000, None)
+        else:
+            left = 2000
+            while left > 0:
+                step = 400 if left >= 400 else left
+                time.sleep_ms(step)
+                left -= step
     except Exception:
         pass
     try:

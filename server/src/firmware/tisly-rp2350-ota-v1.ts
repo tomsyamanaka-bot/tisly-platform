@@ -144,6 +144,7 @@ const SITE_PROFILES: SiteProfileV1[] = [
     fileMap: {
       "main.py": "main_toyoshima.py",
       "lib/tisly_wdt.py": "lib/tisly_wdt.py",
+      "lib/tisly_net_guard.py": "lib/tisly_net_guard.py",
       "lib/tisly_do_guard.py": "lib/tisly_do_guard.py",
       "toyoshima_security.py": "toyoshima_security.py",
       "boot.py": "boot.py",

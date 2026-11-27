@@ -6,7 +6,7 @@
 
 export const TISLY_SITE_TARGET_VERSIONS_V1 = {
   /** 豊島邸。他現場の追加では上げない */
-  toyoshima: "1.2.60",
+  toyoshima: "1.2.76",
   /** 板橋自宅。1.6 系の別ライン。GPIO44 ミリ波を含む */
   itabashi: "1.6.15",
   /** ウォッシュメイト龍ヶ崎店。DI 変化を即 POST する版 */
