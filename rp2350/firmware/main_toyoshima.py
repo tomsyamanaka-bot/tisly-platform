@@ -387,6 +387,7 @@ _wdt = None
 _netguard = False
 _last_ntp_ms = None
 _dns_wrapped = False
+_dns_lookup = None
 _rgb = None
 _rgb_blink_on = False
 _boot_ms = time.ticks_ms()
@@ -612,23 +613,70 @@ def _apply_static_ip(nic):
         return None
 
 
+def _arm_feed_timer():
+    """ドライバが固まる間だけ給餌する。
+    呼び出しが戻ったら必ず止める。
+    HTTP の待ちには使わない。
+    """
+    try:
+        from machine import Timer
+    except Exception:
+        return None
+
+    def _cb(_timer):
+        kick_watchdog(_wdt)
+
+    try:
+        timer = Timer(-1)
+    except Exception:
+        try:
+            timer = Timer()
+        except Exception:
+            return None
+    try:
+        timer.init(period=400, mode=Timer.PERIODIC, callback=_cb)
+        return timer
+    except Exception:
+        return None
+
+
+def _stop_feed_timer(timer):
+    if timer is None:
+        return
+    try:
+        timer.deinit()
+    except Exception:
+        pass
+
+
 def init_ethernet():
     """DHCP → 失敗時固定IP の二重初期化。"""
     global _lan
     set_rgb_status("boot")
     log("Ethernet init（DHCP優先）")
-    dhcp_sec = int(getattr(config, "DHCP_TIMEOUT_SEC", 12))
+    dhcp_sec = int(getattr(config, "DHCP_TIMEOUT_SEC", 6))
+    if dhcp_sec > 6:
+        dhcp_sec = 6
+    kick_watchdog(_wdt)
 
     try:
         import network
 
         if hasattr(network, "LAN"):
-            lan = network.LAN()
+            timer = _arm_feed_timer()
+            try:
+                kick_watchdog(_wdt)
+                lan = network.LAN()
+                kick_watchdog(_wdt)
+                if not lan.isconnected():
+                    try:
+                        lan.active(True)
+                    except Exception:
+                        pass
+                    kick_watchdog(_wdt)
+            finally:
+                _stop_feed_timer(timer)
             if not lan.isconnected():
-                try:
-                    lan.active(True)
-                except Exception:
-                    pass
                 _wait_lan(lan, dhcp_sec)
             if not lan.isconnected():
                 _apply_static_ip(lan)
@@ -643,23 +691,31 @@ def init_ethernet():
         import network
         from machine import SPI, Pin as MPin
 
-        spi = SPI(
-            W5500_SPI_ID,
-            baudrate=2_000_000,
-            sck=MPin(W5500_SCK),
-            mosi=MPin(W5500_MOSI),
-            miso=MPin(W5500_MISO),
-        )
-        nic = network.WIZNET5K(
-            spi, MPin(W5500_CS), MPin(W5500_RST)
-        )
-        nic.active(True)
+        timer = _arm_feed_timer()
         try:
-            nic.ifconfig("dhcp")
-        except TypeError:
-            nic.ifconfig(
-                ["0.0.0.0", "255.255.255.0", "0.0.0.0", "8.8.8.8"]
+            kick_watchdog(_wdt)
+            spi = SPI(
+                W5500_SPI_ID,
+                baudrate=2_000_000,
+                sck=MPin(W5500_SCK),
+                mosi=MPin(W5500_MOSI),
+                miso=MPin(W5500_MISO),
             )
+            nic = network.WIZNET5K(
+                spi, MPin(W5500_CS), MPin(W5500_RST)
+            )
+            kick_watchdog(_wdt)
+            nic.active(True)
+            kick_watchdog(_wdt)
+            try:
+                nic.ifconfig("dhcp")
+            except TypeError:
+                nic.ifconfig(
+                    ["0.0.0.0", "255.255.255.0", "0.0.0.0", "8.8.8.8"]
+                )
+            kick_watchdog(_wdt)
+        finally:
+            _stop_feed_timer(timer)
         _wait_lan(nic, dhcp_sec)
         if not nic.isconnected():
             _apply_static_ip(nic)
@@ -693,17 +749,160 @@ def init_ethernet():
     return None
 
 
-def _load_netguard():
-    """通信ガード。無いときは None。"""
-    global _netguard
-    if _netguard is not False:
-        return _netguard
-    try:
-        import tisly_net_guard as guard
+_NG_TTL_MS = 6 * 60 * 60 * 1000
+_NG_FAILS = 3
+_NG_SLICE_MS = 400
+_NG_NTP_MS = 6 * 60 * 60 * 1000
+_ng_dns = {}
 
-        _netguard = guard
-    except ImportError:
-        _netguard = None
+
+def _ng_now_ms():
+    """基板は ticks、ホストは秒。"""
+    ticks = getattr(time, "ticks_ms", None)
+    if ticks is not None:
+        try:
+            return int(ticks())
+        except Exception:
+            pass
+    return int(time.time() * 1000)
+
+
+def _ng_feed(kick):
+    if kick is None:
+        return
+    try:
+        kick()
+    except Exception:
+        pass
+
+
+def _ng_sleep_fed(total_ms, kick=None, sleep_ms=None):
+    """1 秒以上まとめない。
+    400ms ごとに給餌する。
+    """
+    left = int(total_ms)
+    if left < 0:
+        left = 0
+    sleeper = sleep_ms
+    if sleeper is None:
+        sleeper = getattr(time, "sleep_ms", None)
+    while left > 0:
+        _ng_feed(kick)
+        step = _NG_SLICE_MS if left > _NG_SLICE_MS else left
+        if step > 500:
+            step = 500
+        if step < 1:
+            step = 1
+        if sleeper is not None:
+            sleeper(int(step))
+        else:
+            time.sleep(step / 1000.0)
+        left -= step
+    _ng_feed(kick)
+
+
+def _ng_ntp_due(last_ms, now=None):
+    """起動時と 6 時間ごと。"""
+    if last_ms is None:
+        return True
+    current = _ng_now_ms() if now is None else int(now)
+    return current - int(last_ms) >= _NG_NTP_MS
+
+
+def _ng_cached_ip(host, now=None):
+    """TTL 内かつ失敗 3 回未満。"""
+    row = _ng_dns.get(host)
+    if not row:
+        return None
+    ip = row.get("ip")
+    if not ip:
+        return None
+    if int(row.get("fails", 0)) >= _NG_FAILS:
+        return None
+    current = _ng_now_ms() if now is None else int(now)
+    age = current - int(row.get("at", 0))
+    if age < 0 or age >= _NG_TTL_MS:
+        return None
+    return ip
+
+
+def _ng_remember(host, ip, now=None):
+    """解決結果はメモリだけ。"""
+    current = _ng_now_ms() if now is None else int(now)
+    _ng_dns[host] = {"ip": ip, "at": current, "fails": 0}
+
+
+def _ng_note_ok(host):
+    row = _ng_dns.get(host)
+    if row is None:
+        return
+    row["fails"] = 0
+
+
+def _ng_note_fail(host):
+    """連続 3 回でキャッシュを捨てる。"""
+    row = _ng_dns.get(host)
+    if row is None:
+        _ng_dns[host] = {"ip": None, "at": 0, "fails": 1}
+        return 1
+    fails = int(row.get("fails", 0)) + 1
+    row["fails"] = fails
+    if fails >= _NG_FAILS:
+        _ng_dns.pop(host, None)
+    return fails
+
+
+def _ng_arm_timeout(socket_mod, sock=None, seconds=None):
+    """待ちは 2〜3 秒。"""
+    sec = 3 if seconds is None else seconds
+    try:
+        sec = float(sec)
+    except Exception:
+        sec = 3
+    if sec > 3:
+        sec = 3
+    if sec < 2:
+        sec = 2
+    try:
+        socket_mod.setdefaulttimeout(sec)
+    except Exception:
+        pass
+    if sock is not None:
+        try:
+            sock.settimeout(sec)
+        except Exception:
+            pass
+    return sec
+
+
+def _ng_collect():
+    try:
+        import gc
+
+        gc.collect()
+    except Exception:
+        pass
+
+
+class _InlineNetGuard(object):
+    """外部ファイルを import しない。"""
+
+    now_ms = staticmethod(_ng_now_ms)
+    ntp_due = staticmethod(_ng_ntp_due)
+    cached_ip = staticmethod(_ng_cached_ip)
+    remember = staticmethod(_ng_remember)
+    note_ok = staticmethod(_ng_note_ok)
+    note_fail = staticmethod(_ng_note_fail)
+    arm_timeout = staticmethod(_ng_arm_timeout)
+    collect = staticmethod(_ng_collect)
+    sleep_fed = staticmethod(_ng_sleep_fed)
+
+
+def _load_netguard():
+    """通信ガードは main に内包する。"""
+    global _netguard
+    if _netguard is False or _netguard is None:
+        _netguard = _InlineNetGuard()
     return _netguard
 
 
@@ -719,7 +918,7 @@ def _install_dns_cache():
     Flash へは書かない。
     失敗 3 回で捨てて引き直す。
     """
-    global _dns_wrapped
+    global _dns_wrapped, _dns_lookup
     if _dns_wrapped:
         return
     guard = _load_netguard()
@@ -729,7 +928,10 @@ def _install_dns_cache():
         import socket
     except Exception:
         return
-    raw = socket.getaddrinfo
+    raw = getattr(socket, "getaddrinfo", None)
+    if not callable(raw):
+        _dns_wrapped = True
+        return
 
     def wrapped(host, port, *args):
         _kick()
@@ -768,8 +970,23 @@ def _install_dns_cache():
             pass
         return infos
 
-    socket.getaddrinfo = wrapped
+    _dns_lookup = wrapped
+    try:
+        socket.getaddrinfo = wrapped
+    except Exception:
+        # 組込 socket は属性の差し替えを拒否する。
+        # 自前の通信は _resolve_host を使う。
+        pass
     _dns_wrapped = True
+
+
+def _resolve_host(host, port, *args):
+    """キャッシュ付き解決。差し替えできない socket でも使う。"""
+    if _dns_lookup is not None:
+        return _dns_lookup(host, port, *args)
+    import socket
+
+    return socket.getaddrinfo(host, port, *args)
 
 
 def _maybe_sync_ntp(force=False):
@@ -924,7 +1141,7 @@ def _http_raw(method, path, body_bytes, timeout_sec):
     try:
         _kick()
         try:
-            infos = socket.getaddrinfo(
+            infos = _resolve_host(
                 host, port, 0, socket.SOCK_STREAM
             )
         except Exception:

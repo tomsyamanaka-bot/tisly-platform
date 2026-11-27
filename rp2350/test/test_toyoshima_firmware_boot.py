@@ -171,6 +171,73 @@ def test_run_is_guarded_by_name_check():
     assert "except Exception as exc:" in src
 
 
+def test_dns_cache_does_not_require_socket_patch():
+    """組込 socket が差し替えを拒否しても起動を止めない。"""
+    import types
+
+    mt = _load_main()
+    calls = {"n": 0}
+
+    def getaddrinfo(host, port, *args):
+        calls["n"] += 1
+        return [(2, 1, 0, "", ("9.9.9.9", port))]
+
+    class Locked(types.ModuleType):
+        def __setattr__(self, name, value):
+            if name == "getaddrinfo" and getattr(self, "_sealed", False):
+                raise AttributeError(
+                    "'module' object has no attribute 'getaddrinfo'"
+                )
+            super().__setattr__(name, value)
+
+    locked = Locked("socket")
+    locked.getaddrinfo = getaddrinfo
+    locked.SOCK_STREAM = 1
+
+    def setdefaulttimeout(*_args):
+        return None
+
+    locked.setdefaulttimeout = setdefaulttimeout
+    locked._sealed = True
+    previous = sys.modules.get("socket")
+    sys.modules["socket"] = locked
+    old_wrapped = mt._dns_wrapped
+    old_lookup = mt._dns_lookup
+    old_guard = mt._netguard
+    try:
+        mt._dns_wrapped = False
+        mt._dns_lookup = None
+        mt._netguard = False
+        mt._ng_dns.clear()
+        mt._install_dns_cache()
+        assert mt._dns_wrapped is True
+        assert locked.getaddrinfo is getaddrinfo
+        infos = mt._resolve_host("tisly.jp", 443, 0, 1)
+        assert infos[0][-1][0] == "9.9.9.9"
+        assert calls["n"] == 1
+        again = mt._resolve_host("tisly.jp", 443, 0, 1)
+        assert again[0][-1][0] == "9.9.9.9"
+        assert calls["n"] == 1
+    finally:
+        mt._dns_wrapped = old_wrapped
+        mt._dns_lookup = old_lookup
+        mt._netguard = old_guard
+        mt._ng_dns.clear()
+        if previous is None:
+            sys.modules.pop("socket", None)
+        else:
+            sys.modules["socket"] = previous
+
+
+def test_single_file_keeps_dhcp_feed_and_inline_guard():
+    src = (FIRMWARE / "main_toyoshima.py").read_text(encoding="utf-8")
+    assert "def _arm_feed_timer(" in src
+    assert "class _InlineNetGuard" in src
+    assert "import tisly_net_guard" not in src
+    assert "def _resolve_host(" in src
+    assert "HTTP の待ちには使わない" in src
+
+
 def test_every_firmware_file_compiles():
     files = sorted(FIRMWARE.glob("*.py")) + sorted(
         (FIRMWARE / "lib").glob("*.py")
@@ -188,5 +255,7 @@ if __name__ == "__main__":
     test_set_ch_output_recreates_missing_pin()
     test_broken_logic_module_falls_back_to_safe_mode()
     test_run_is_guarded_by_name_check()
+    test_dns_cache_does_not_require_socket_patch()
+    test_single_file_keeps_dhcp_feed_and_inline_guard()
     test_every_firmware_file_compiles()
     print("ok")
