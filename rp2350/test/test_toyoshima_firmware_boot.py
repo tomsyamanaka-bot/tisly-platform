@@ -238,6 +238,69 @@ def test_single_file_keeps_dhcp_feed_and_inline_guard():
     assert "HTTP の待ちには使わない" in src
 
 
+def test_w5500_recover_stays_inside_main():
+    """W5500の入れ直しは main の中だけ。"""
+    src = (FIRMWARE / "main_toyoshima.py").read_text(encoding="utf-8")
+    assert "import tisly_net_guard" not in src
+    assert "import toyoshima_nic_recover" not in src
+    assert "LINK_FAILS_REINIT = 5" in src
+    assert "LINK_FAILS_RESET = 10" in src
+    assert "DHCP_RECOVER_MS = 10000" in src
+    assert "def _recover_nic(" in src
+    assert "def _finish_link_cycle(" in src
+    assert "init_ethernet(hard_reset=True)" in src
+    mt = _load_main()
+    assert mt.LINK_FAILS_REINIT == 5
+    assert mt.LINK_FAILS_RESET == 10
+    assert mt.DHCP_RECOVER_MS == 10000
+    assert mt.W5500_RST == 25
+    fails = 0
+    for _index in range(4):
+        fails, action = mt._note_link_result(fails, False)
+        assert action == "wait"
+    fails, action = mt._note_link_result(fails, False)
+    assert fails == 5
+    assert action == "reinit"
+    fails = 9
+    fails, action = mt._note_link_result(fails, False)
+    assert fails == 10
+    assert action == "reset"
+    fails, action = mt._note_link_result(4, True)
+    assert fails == 0
+    assert action == "ok"
+    sleeps = []
+    board = []
+    kind = mt._recover_nic(
+        None,
+        lambda: None,
+        lambda ms: sleeps.append(ms),
+        lambda: board.append("rst"),
+        lambda: board.append("dhcp"),
+        lambda: False,
+        lambda: board.append("static"),
+    )
+    assert kind == "static"
+    assert board[0] == "rst"
+    assert "dhcp" in board
+    assert "static" in board
+    assert sleeps
+    assert all(ms <= 500 for ms in sleeps)
+    assert sum(sleeps) >= 10000
+    brought = []
+    resets = []
+    mt._link_fails = 4
+    mt._bring_nic = lambda nic: brought.append(nic)
+    action = mt._finish_link_cycle(False)
+    assert action == "reinit"
+    assert brought == [mt._lan]
+    mt._link_fails = 9
+    machine = sys.modules["machine"]
+    machine.reset = lambda: resets.append("reset")
+    action = mt._finish_link_cycle(False)
+    assert action == "reset"
+    assert resets == ["reset"]
+
+
 def test_every_firmware_file_compiles():
     files = sorted(FIRMWARE.glob("*.py")) + sorted(
         (FIRMWARE / "lib").glob("*.py")
@@ -257,5 +320,6 @@ if __name__ == "__main__":
     test_run_is_guarded_by_name_check()
     test_dns_cache_does_not_require_socket_patch()
     test_single_file_keeps_dhcp_feed_and_inline_guard()
+    test_w5500_recover_stays_inside_main()
     test_every_firmware_file_compiles()
     print("ok")

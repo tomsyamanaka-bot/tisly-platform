@@ -329,6 +329,18 @@ def _swap_in(board, remote: str) -> None:
     )
 
 
+def _confirm_size(board, remote: str, size: int) -> None:
+    """置き換え後のバイト数を実機で見る。"""
+    _device_exec(
+        board,
+        "import os\n"
+        "n=os.stat(" + repr(remote) + ")[6]\n"
+        "if n!=" + str(int(size)) + ":\n"
+        " raise OSError('size '+str(n))\n",
+        timeout=8,
+    )
+
+
 def _confirm_version(
     board, version: str, script: str = "toyoshima_security.py"
 ) -> str:
@@ -388,18 +400,35 @@ def _raw_upload(
             board.serial.write(b"\x03\x03")
             board.enter_raw_repl(soft_reset=True, timeout_overall=8)
         staged: list[str] = []
+        blobs: dict[str, bytes] = {}
         for src, dest in uploads:
             remote = _remote_name(dest)
             if remote == "config.py":
                 print("config.py はスキップ", flush=True)
                 continue
-            _push_file(board, remote, src.read_bytes())
+            data = src.read_bytes()
+            blobs[remote] = data
+            _push_file(board, remote, data)
             staged.append(remote)
         # boot は最後に替える。途中リセットでも古い boot が残る。
         staged.sort(key=lambda name: (name == "boot.py", name == "main.py"))
         for remote in staged:
             _swap_in(board, remote)
             print("反映 {}".format(remote), flush=True)
+            expect = len(blobs[remote])
+            try:
+                _confirm_size(board, remote, expect)
+            except Exception as exc:
+                print(
+                    "サイズ不一致。生REPLで書き直す {} ({})".format(
+                        remote, exc
+                    ),
+                    flush=True,
+                )
+                _push_file(board, remote, blobs[remote])
+                _swap_in(board, remote)
+                _confirm_size(board, remote, expect)
+            print("サイズ一致 {} {}".format(remote, expect), flush=True)
         version = version or _logic_version()
         report = _confirm_version(board, version, version_script)
         try:

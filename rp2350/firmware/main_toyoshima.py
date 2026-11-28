@@ -203,6 +203,13 @@ W5500_MOSI = 35
 W5500_MISO = 36
 W5500_CS = 33
 W5500_RST = 25
+W5500_INT = 32
+# 連続失敗。5回でチップを入れ直す。
+# 10回で基板を再起動する。
+LINK_FAILS_REINIT = 5
+LINK_FAILS_RESET = 10
+DHCP_RECOVER_MS = 10000
+RECOVER_SLICE_MS = 400
 
 
 # --- Waveshare RP2350-POE-ETH-8DI-8RO 公式ピン配列 ---
@@ -382,6 +389,7 @@ ch_states = {str(i): "off" for i in range(1, 9)}
 input_states = {str(i): "off" for i in range(1, 9)}
 
 _lan = None
+_link_fails = 0
 _security = None
 _wdt = None
 _netguard = False
@@ -649,8 +657,239 @@ def _stop_feed_timer(timer):
         pass
 
 
-def init_ethernet():
-    """DHCP → 失敗時固定IP の二重初期化。"""
+def _sleep_slices(total_ms, kick, sleep_ms):
+    """1秒以上はまとめない。
+    400msごとに給餌する。
+    """
+    left = int(total_ms)
+    step = RECOVER_SLICE_MS
+    if step < 200:
+        step = 200
+    if step > 500:
+        step = 500
+    while left > 0:
+        try:
+            kick()
+        except Exception:
+            pass
+        chunk = step if left > step else left
+        sleep_ms(chunk)
+        left -= chunk
+    try:
+        kick()
+    except Exception:
+        pass
+
+
+def _note_link_result(fails, ok):
+    """通信の連続失敗を数える。
+    5回でチップを入れ直す。
+    10回で基板を再起動する。
+    成功したら数え直す。
+    """
+    if ok:
+        return 0, "ok"
+    count = int(fails) + 1
+    if count >= LINK_FAILS_RESET:
+        return count, "reset"
+    if count == LINK_FAILS_REINIT:
+        return count, "reinit"
+    return count, "wait"
+
+
+def _recover_nic(
+    nic, kick, sleep_ms, pulse_rst, start_dhcp, dhcp_ready, apply_static
+):
+    """RSTのあとactiveを切り直す。
+    DHCPは10秒。400msごとに給餌。
+    取れなければ固定IP。
+    """
+    pulse_rst()
+    if nic is not None:
+        try:
+            nic.active(False)
+        except Exception:
+            pass
+    kick()
+    _sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms)
+    if nic is not None:
+        try:
+            nic.active(True)
+        except Exception:
+            pass
+    kick()
+    try:
+        start_dhcp()
+    except Exception:
+        pass
+    left = DHCP_RECOVER_MS
+    while left > 0:
+        kick()
+        try:
+            if dhcp_ready():
+                return "dhcp"
+        except Exception:
+            pass
+        step = RECOVER_SLICE_MS if left > RECOVER_SLICE_MS else left
+        if step > 500:
+            step = 500
+        if step < 1:
+            step = 1
+        sleep_ms(step)
+        left -= step
+    kick()
+    try:
+        apply_static()
+    except Exception:
+        return "down"
+    return "static"
+
+
+def _pulse_w5500_rst(kick, sleep_ms):
+    """RSTをLowにして戻す。
+    待ちは400msで給餌する。
+    """
+    pin = Pin(W5500_RST, Pin.OUT)
+    pin.value(0)
+    _sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms)
+    pin.value(1)
+    _sleep_slices(RECOVER_SLICE_MS, kick, sleep_ms)
+
+
+def _link_ready(nic):
+    try:
+        if nic is None or not nic.isconnected():
+            return False
+        ip = nic.ifconfig()[0]
+    except Exception:
+        return False
+    return bool(ip) and ip != "0.0.0.0"
+
+
+def _start_nic_dhcp(nic):
+    if nic is None:
+        return
+    try:
+        nic.ifconfig("dhcp")
+    except TypeError:
+        nic.ifconfig(
+            ("0.0.0.0", "255.255.255.0", "0.0.0.0", "8.8.8.8")
+        )
+
+
+def _apply_nic_static(nic):
+    if nic is None:
+        raise OSError("no-nic")
+    cfg = _apply_static_ip(nic)
+    if not cfg:
+        raise OSError("static")
+
+
+def _open_w5500():
+    """W5500を起こす。失敗はNone。"""
+    try:
+        import network
+        from machine import SPI, Pin as MPin
+    except ImportError:
+        return None
+    try:
+        if hasattr(network, "LAN"):
+            timer = _arm_feed_timer()
+            try:
+                _kick()
+                return network.LAN()
+            finally:
+                _stop_feed_timer(timer)
+    except Exception:
+        pass
+    try:
+        if not hasattr(network, "WIZNET5K"):
+            return None
+        spi = SPI(
+            W5500_SPI_ID,
+            baudrate=2000000,
+            sck=MPin(W5500_SCK),
+            mosi=MPin(W5500_MOSI),
+            miso=MPin(W5500_MISO),
+        )
+        try:
+            return network.WIZNET5K(
+                spi,
+                MPin(W5500_CS),
+                MPin(W5500_RST),
+                MPin(W5500_INT),
+            )
+        except TypeError:
+            return network.WIZNET5K(
+                spi, MPin(W5500_CS), MPin(W5500_RST)
+            )
+    except Exception as exc:
+        log_error("W5500 open: {}".format(exc))
+        return None
+
+
+def _bring_nic(nic):
+    """RSTのあとDHCPを10秒待つ。
+    400msごとに給餌する。
+    取れなければ固定IP。
+    """
+    global _lan
+    kick = _kick
+
+    def sleep_ms(ms):
+        sleeper = getattr(time, "sleep_ms", None)
+        if sleeper is not None:
+            sleeper(int(ms))
+            return
+        time.sleep(int(ms) / 1000.0)
+
+    if nic is None:
+        nic = _open_w5500()
+
+    def pulse():
+        try:
+            _pulse_w5500_rst(kick, sleep_ms)
+        except Exception as exc:
+            log_error("RST: {}".format(exc))
+
+    def start():
+        timer = _arm_feed_timer()
+        try:
+            _start_nic_dhcp(nic)
+        finally:
+            _stop_feed_timer(timer)
+
+    kind = _recover_nic(
+        nic,
+        kick,
+        sleep_ms,
+        pulse,
+        start,
+        lambda: _link_ready(nic),
+        lambda: _apply_nic_static(nic),
+    )
+    log("W5500復旧 {}".format(kind))
+    if nic is None or kind == "down":
+        return None
+    try:
+        cfg = nic.ifconfig()
+    except Exception:
+        return None
+    ip = ""
+    try:
+        ip = cfg[0]
+    except Exception:
+        ip = ""
+    if ip and ip != "0.0.0.0":
+        _lan = nic
+        return cfg
+    return None
+
+
+def init_ethernet(hard_reset=False):
+    """DHCP → 失敗時固定IP の二重初期化。
+    起動時だけW5500を入れ直す。
+    """
     global _lan
     set_rgb_status("boot")
     log("Ethernet init（DHCP優先）")
@@ -746,6 +985,14 @@ def init_ethernet():
         pass
     except Exception as e:
         log_error("ethernet_init: {}".format(e))
+    if hard_reset:
+        log("W5500ハードリセット")
+        try:
+            recovered = _bring_nic(_lan)
+            if recovered:
+                return recovered
+        except Exception as e:
+            log_error("W5500復旧: {}".format(e))
     return None
 
 
@@ -1623,6 +1870,35 @@ def ensure_network_or_retry():
     return None
 
 
+def _finish_link_cycle(sent_ok):
+    """心拍1回を通信結果にする。
+    5回でW5500を入れ直す。
+    10回で基板を再起動する。
+    """
+    global _link_fails
+    _link_fails, action = _note_link_result(
+        _link_fails, bool(sent_ok)
+    )
+    if action == "ok":
+        return action
+    log("通信失敗 {}回".format(_link_fails))
+    if action == "reinit":
+        log("W5500をリセットしてDHCPを取り直す")
+        try:
+            _bring_nic(_lan)
+        except Exception as exc:
+            log_error("W5500: {}".format(exc))
+    elif action == "reset":
+        log_error("通信が10回続いたので再起動")
+        try:
+            import machine
+
+            machine.reset()
+        except Exception as exc:
+            log_error("reset: {}".format(exc))
+    return action
+
+
 def poll_security_rules():
     """VPS から最新防犯ルール JSON を取得。"""
     global _security
@@ -1982,8 +2258,10 @@ def _safe_mode_loop(reason):
                 init_ethernet()
         except Exception as exc:
             log_error("safe LAN: {}".format(exc))
+        sent_ok = False
         if get_ip():
             ok, body = _safe_mode_heartbeat(SAFE_MODE_REASON)
+            sent_ok = bool(ok)
             if ota_maybe_update:
                 try:
                     ota_maybe_update(
@@ -1995,6 +2273,7 @@ def _safe_mode_loop(reason):
                 except Exception as exc:
                     log_error("safe OTA: {}".format(exc))
             log("safe cycle {} hb={}".format(cycle, "ok" if ok else "ng"))
+        _finish_link_cycle(sent_ok)
         cycle += 1
         guard = _load_netguard()
         if guard is not None:
@@ -2053,7 +2332,7 @@ async def async_main():
     for di in sorted(DI_PINS.keys()):
         input_states[str(di)] = read_di_state(di)
 
-    ifconfig = init_ethernet()
+    ifconfig = init_ethernet(hard_reset=True)
     kick_watchdog(_wdt)
     if _kit:
         try:
@@ -2136,17 +2415,21 @@ async def async_main():
     # 起動直後に 1 発目 heartbeat を即時送信（0 秒・待機ループ前）
     kick_watchdog(_wdt)
     log("boot heartbeat (0 sec) — before poll loop")
+    sent_ok = False
     if get_ip():
         try:
-            send_heartbeat_with_retry(
-                send_heartbeat,
-                kick_wdt=lambda: kick_watchdog(_wdt),
+            sent_ok = bool(
+                send_heartbeat_with_retry(
+                    send_heartbeat,
+                    kick_wdt=lambda: kick_watchdog(_wdt),
+                )
             )
         except Exception as e:
             log_error("boot heartbeat exception: {}".format(e))
     else:
         if not _kit:
             set_rgb_status("error")
+    _finish_link_cycle(sent_ok)
 
     log(
         "polling start (poll {} sec / heartbeat {} sec)".format(
@@ -2226,14 +2509,18 @@ async def async_main():
             _maybe_sync_ntp(False)
             # 失敗時は 10 秒×最大 3 回。
             # 全滅しても次の 5 分周期まで待つ。
+            sent_ok = False
             try:
                 _flush_pending_events()
-                send_heartbeat_with_retry(
-                    send_heartbeat,
-                    kick_wdt=lambda: kick_watchdog(_wdt),
+                sent_ok = bool(
+                    send_heartbeat_with_retry(
+                        send_heartbeat,
+                        kick_wdt=lambda: kick_watchdog(_wdt),
+                    )
                 )
             except Exception as e:
                 log_error("heartbeat exception: {}".format(e))
+            _finish_link_cycle(sent_ok)
             if not _last_hb_ok:
                 if _kit:
                     _kit.note_heartbeat(False)
