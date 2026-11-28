@@ -324,6 +324,7 @@ export function strictFirmwarePaths(): string[] {
   return [
     path.join(root, "templates", "rp2350_standard_main.py"),
     path.join(root, "next", "toyoshima_nic_recover.py"),
+    path.join(root, "tisly_core_main.py"),
   ];
 }
 

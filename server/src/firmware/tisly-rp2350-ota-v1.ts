@@ -18,7 +18,8 @@ export type TislyOtaSiteKeyV1 =
   | "toyoshima"
   | "itabashi"
   | "ryugasaki"
-  | "keeprising";
+  | "keeprising"
+  | "corebench";
 export type TislyOtaChannelV1 = "staging" | "production";
 
 export type TislyRgbStatusV1 =
@@ -237,7 +238,40 @@ const SITE_PROFILES: SiteProfileV1[] = [
       "config.py": "config_keeprising.py",
     },
   },
+  {
+    siteKey: "corebench",
+    displayName: "卓上共通コア",
+    homeSiteId: "HOME-JP-CORE-BENCH",
+    securitySiteId: "SEC-JP-CORE-BENCH",
+    customerCode: "TISLYCORE001",
+    aliases: [
+      "corebench",
+      "TISLYCORE001",
+      "HOME-JP-CORE-BENCH",
+      "SEC-JP-CORE-BENCH",
+    ],
+    skipFiles: SKIP_CONFIG,
+    fileMap: {
+      "main.py": "tisly_core_main.py",
+      "config.py": "config_core_bench.py",
+    },
+  },
 ];
+
+/** 稼働中の4現場。卓上コアは一括予約に入れない。 */
+const LIVE_OTA_SITE_KEYS: TislyOtaSiteKeyV1[] = [
+  "toyoshima",
+  "itabashi",
+  "ryugasaki",
+  "keeprising",
+];
+
+function deploySiteKeys(
+  siteKey: TislyOtaSiteKeyV1 | "all"
+): TislyOtaSiteKeyV1[] {
+  if (siteKey === "all") return [...LIVE_OTA_SITE_KEYS];
+  return [siteKey];
+}
 
 let tableReady = false;
 
@@ -407,7 +441,9 @@ function liveBundleSemverV1(
         ? ["ryugasaki_security.py", "config.py", "main.py"]
         : siteKey === "keeprising"
           ? ["keeprising_security.py", "config.py", "main.py"]
-          : ["security_light.py", "config.py", "main.py"];
+          : siteKey === "corebench"
+            ? ["main.py", "config.py"]
+            : ["security_light.py", "config.py", "main.py"];
   let best: string | null = null;
   for (const name of names) {
     const text = files[name];
@@ -1034,10 +1070,7 @@ export function deployTislyOtaFirmwareV1(input: {
   message: string;
 } {
   const channel = input.channel === "staging" ? "staging" : "production";
-  const keys: TislyOtaSiteKeyV1[] =
-    input.siteKey === "all"
-      ? SITE_PROFILES.map((p) => p.siteKey)
-      : [input.siteKey];
+  const keys = deploySiteKeys(input.siteKey);
   const store = loadStore();
   const at = nowIso();
   for (const key of keys) {

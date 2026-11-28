@@ -57,6 +57,14 @@
 
 2026-11-20、Keep Rising だけを本番稼働へ戻し、信号機の件数と途絶通知の対象にした。実機は日本時間（32400 は評価時だけ）、起動直後と 5 分ごとの `ota_engine=stream`、起動時の全 DO 遮断と 2 秒待ち、投光器 600 秒とパトライト 180 秒、心拍の稼働秒・起動理由・盤内温度を持つ。目標版は Keep Rising だけ `1.2.67`。`config.py`、`KEEPRISING001`、DI/DO は変えない。豊島邸 `1.2.67`、板橋 `1.6.12`、龍ヶ崎店の実機と目標版は変えない。
 
+### 0.6 全現場共通コア（追記）
+
+2026-11-28、新規現場の RP2350 は `rp2350/firmware/tisly_core_main.py` と、その現場だけの `config.py` で始める。`SITE_PROFILE` が `toyoshima` なら遠近2段階と威嚇点滅、`itabashi` なら電気錠ワンショットと駐車場・ガレージ、`keeprising` なら投光器と室内灯の個別点灯・点滅。クラウドの設定 JSON で秒数、時間帯、モードを上書きする。独自モジュールは import しない。`bench` はリレーを出さない初期値。
+
+このコアは稼働中の豊島邸・板橋自宅・Keep Rising・龍ヶ崎店の配信ファイルではない。目標版の下限は豊島邸 `1.2.77`、板橋自宅 `1.6.15`、龍ヶ崎店 `1.2.42`、Keep Rising `1.2.69` のまま動かす。全現場一括の OTA 予約にも入れない。
+
+卓上は別物件 `corebench`（`TISLYCORE001`、`HOME-JP-CORE-BENCH`）の staging だけ。見本は `rp2350/firmware/config_core_bench.py`。版は `0.3.0`。USB で書いて PoE だけで 24 時間見てから、その現場の staging に予約する。本番の file map を共通コアへ変えるのは、その記録のあと、現場ごと。他の現場の目標版は、その作業では動かさない。`config.py` は OTA で上書きしない。`force: true` は使わない。
+
 参照ソースの正:
 - `server/src/shared/customer/customer-tenant-profile-v1.ts`
 - `server/src/shared/customer/customer-tenant-bindings-v1.ts`

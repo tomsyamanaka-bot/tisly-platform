@@ -14,6 +14,7 @@ const { createApp } = await import("../src/app.js");
 const { closeDatabase } = await import("../src/db/database.js");
 const {
   armTislyOtaForNewReleaseV1,
+  listTislyOtaSiteProfilesV1,
   resetTislyOtaStoreForTestV1,
   resolveTislyOtaSiteKeyV1,
 } = await import("../src/firmware/tisly-rp2350-ota-v1.js");
@@ -647,5 +648,55 @@ describe("firmware-rp2350-ota-v1", () => {
       behind.body.version,
       logicVersion("keeprising_security.py")
     );
+  });
+
+  it("stages the common core without moving live site targets", async () => {
+    const { TISLY_SITE_TARGET_VERSIONS_V1 } = await import(
+      "../src/firmware/tisly-site-target-version-v1.js"
+    );
+    assert.equal(TISLY_SITE_TARGET_VERSIONS_V1.toyoshima, "1.2.77");
+    assert.equal(TISLY_SITE_TARGET_VERSIONS_V1.itabashi, "1.6.15");
+    assert.equal(TISLY_SITE_TARGET_VERSIONS_V1.ryugasaki, "1.2.42");
+    assert.equal(TISLY_SITE_TARGET_VERSIONS_V1.keeprising, "1.2.69");
+    assert.equal(resolveTislyOtaSiteKeyV1("HOME-JP-TOYOSHIMA"), "toyoshima");
+    assert.equal(resolveTislyOtaSiteKeyV1("SEC-JP-ITABASHI-LIVE"), "itabashi");
+    assert.equal(resolveTislyOtaSiteKeyV1("KEEPRISING001"), "keeprising");
+    assert.equal(resolveTislyOtaSiteKeyV1("core"), "all");
+    assert.equal(resolveTislyOtaSiteKeyV1("HOME-JP-CORE-BENCH"), "corebench");
+    assert.equal(resolveTislyOtaSiteKeyV1("TISLYCORE001"), "corebench");
+    const byKey = Object.fromEntries(
+      listTislyOtaSiteProfilesV1().map((profile) => [profile.siteKey, profile])
+    );
+    assert.equal(byKey.toyoshima.fileMap["main.py"], "main_toyoshima.py");
+    assert.equal(byKey.itabashi.fileMap["main.py"], "main.py");
+    assert.equal(byKey.keeprising.fileMap["main.py"], "main_keeprising.py");
+    assert.equal(byKey.ryugasaki.fileMap["main.py"], "main_ryugasaki.py");
+    assert.equal(byKey.corebench.fileMap["main.py"], "tisly_core_main.py");
+    assert.ok(byKey.corebench.skipFiles.includes("config.py"));
+    resetTislyOtaStoreForTestV1();
+    const staged = await request(app)
+      .post("/api/firmware/corebench/deploy")
+      .send({ channel: "staging", force: false });
+    assert.equal(staged.status, 200);
+    assert.equal(staged.body.channel, "staging");
+    assert.equal(staged.body.sites.length, 1);
+    assert.equal(staged.body.sites[0].siteId, "corebench");
+    assert.equal(staged.body.sites[0].version, "0.3.0");
+    assert.equal(staged.body.sites[0].force, false);
+    assert.ok(staged.body.sites[0].files.includes("main.py"));
+    assert.ok(staged.body.sites[0].skipFiles.includes("config.py"));
+    const script = await request(app).get(
+      "/api/firmware/corebench/script?channel=staging&name=main.py"
+    );
+    assert.equal(script.status, 200);
+    assert.match(script.text, /CoreEngine/);
+    assert.match(script.text, /ota_engine/);
+    assert.doesNotMatch(script.text, /import tisly_/);
+    const toyoshima = await request(app).get(
+      "/api/firmware/toyoshima/script?name=main.py"
+    );
+    assert.equal(toyoshima.status, 200);
+    assert.match(toyoshima.text, /豊島邸/);
+    assert.doesNotMatch(toyoshima.text, /class CoreEngine/);
   });
 });
