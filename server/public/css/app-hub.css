@@ -1368,3 +1368,18 @@ button.hub-push-badge.is-ok {
     grid-column: 1 / -1;
   }
 }
+
+.hub-infra-card {
+  margin: 12px 0 16px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #1e3a8a;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+.hub-infra-card h2 {
+  margin: 0 0 8px;
+  color: #1e3a8a;
+}

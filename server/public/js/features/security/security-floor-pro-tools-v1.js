@@ -245,6 +245,8 @@ async function refreshProToolsPanels() {
     loadTestOutputs(),
     loadFieldPhotos(),
     loadDiStatus(),
+    loadShellyLinkPanel().catch(() => {}),
+    loadInfraCarePanel().catch(() => {}),
     hideShelly ? Promise.resolve() : loadShellyFailsafe().catch(() => {}),
     loadHeartbeatWatch().catch(() => {}),
     loadOtaPanel(currentSecuritySiteId).catch(() => {}),
@@ -564,6 +566,107 @@ function formatFailsafeLastAt(iso) {
   }
 }
 
+let shellyLinkReady = false;
+
+async function loadInfraCarePanel() {
+  if (document.body.classList.contains("sf-customer")) return;
+  const backupEl = $("sf-infra-backup");
+  const sslEl = $("sf-infra-ssl");
+  if (!backupEl && !sslEl) return;
+  const res = await fetch("/api/health", { cache: "no-store" });
+  const data = await res.json();
+  const care = data.infraCare || {};
+  if (backupEl) {
+    backupEl.textContent = care.lastBackupAt
+      ? `最新バックアップ: ${care.lastBackupAt}`
+      : "最新バックアップ: まだありません";
+  }
+  if (sslEl) {
+    const days = care.sslDaysRemaining;
+    sslEl.textContent =
+      days == null
+        ? "SSL証明書残り日数: 未確認"
+        : `SSL証明書残り日数: ${days}日`;
+  }
+}
+
+function paintShellyLinkGuide(linked) {
+  shellyLinkReady = !!linked;
+  const guide = $("sf-shelly-link-guide");
+  const button = $("sf-shelly-link-reboot");
+  if (guide) {
+    guide.textContent = linked
+      ? "連携中。確認のあと、PoE電源を5秒切ります。"
+      : "Shelly未連携。デバイスIDとサーバURIを保存してください。";
+  }
+  if (button) button.disabled = !linked;
+}
+
+async function loadShellyLinkPanel() {
+  if (document.body.classList.contains("sf-customer")) return;
+  if (!$("sf-shelly-link")) return;
+  const data = await fetchJson(
+    `${HOME_API}/hardware/shelly-failsafe?siteId=${encodeURIComponent(
+      currentHomeSiteId
+    )}`
+  );
+  const f = data.failsafe || {};
+  const enabled = $("sf-shelly-link-enabled");
+  const enabledLabel = $("sf-shelly-link-enabled-label");
+  const on = !!(f.shellyEnabled || f.autoRebootEnabled);
+  if (enabled) enabled.checked = on;
+  if (enabledLabel) enabledLabel.textContent = on ? "ON" : "OFF";
+  const device = $("sf-shelly-link-device");
+  if (device) device.value = f.shellyDeviceId || f.shellyCloudId || "";
+  const server = $("sf-shelly-link-server");
+  if (server) server.value = f.shellyServerUri || "";
+  const channel = $("sf-shelly-link-channel");
+  if (channel) channel.value = String(f.shellyChannel ?? 0);
+  const auth = $("sf-shelly-link-auth");
+  if (auth) auth.value = "";
+  const mask = $("sf-shelly-link-auth-mask");
+  if (mask) {
+    mask.textContent = f.shellyAuthKeyDisplay
+      ? `登録済み: ${f.shellyAuthKeyDisplay}`
+      : "認証キー未設定（環境変数でも可）";
+  }
+  paintShellyLinkGuide(!!f.shellyLinked);
+}
+
+async function saveShellyLinkPanel() {
+  const body = {
+    siteId: currentHomeSiteId,
+    shellyEnabled: !!$("sf-shelly-link-enabled")?.checked,
+    shellyDeviceId: $("sf-shelly-link-device")?.value || "",
+    shellyServerUri: $("sf-shelly-link-server")?.value || "",
+    shellyChannel: Number($("sf-shelly-link-channel")?.value) || 0,
+    actor: "operator-pro",
+  };
+  const auth = ($("sf-shelly-link-auth")?.value || "").trim();
+  if (auth) body.shellyAuthKey = auth;
+  const data = await fetchJson(`${HOME_API}/hardware/shelly-failsafe`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  toast(data.message || "Shelly連携を保存しました");
+  await loadShellyLinkPanel();
+}
+
+async function runShellyLinkReboot() {
+  if (!shellyLinkReady) {
+    toast("Shelly未連携");
+    return;
+  }
+  const label = selectedSiteLabel(currentSecuritySiteId);
+  const ok = window.confirm(
+    `${label}のPoE電源を、Shellyで5秒切ります。よろしいですか？`
+  );
+  if (!ok) return;
+  await runShellyColdReboot();
+  await loadShellyLinkPanel();
+}
+
 async function loadShellyFailsafe() {
   const data = await fetchJson(
     `${HOME_API}/hardware/shelly-failsafe?siteId=${encodeURIComponent(
@@ -748,6 +851,28 @@ function bindProToolsUi() {
     } catch (err) {
       toast(err.message || "監視設定の保存に失敗");
       await loadHeartbeatWatch().catch(() => {});
+    }
+  });
+
+  $("sf-shelly-link-enabled")?.addEventListener("change", () => {
+    const on = !!$("sf-shelly-link-enabled")?.checked;
+    const lab = $("sf-shelly-link-enabled-label");
+    if (lab) lab.textContent = on ? "ON" : "OFF";
+  });
+
+  $("sf-shelly-link-save")?.addEventListener("click", async () => {
+    try {
+      await saveShellyLinkPanel();
+    } catch (err) {
+      toast(err.message || "Shelly連携の保存に失敗");
+    }
+  });
+
+  $("sf-shelly-link-reboot")?.addEventListener("click", async () => {
+    try {
+      await runShellyLinkReboot();
+    } catch (err) {
+      toast(err.message || "Shelly電源制御に失敗");
     }
   });
 

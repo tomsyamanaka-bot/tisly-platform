@@ -1,6 +1,7 @@
 /** TiSLY Monitoring 3D V3.4 — 完了報告書 PDF 用写真スロット（最大6枚） */
 
 import fs from "fs";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import path from "path";
 import crypto from "crypto";
 import { resolveMonitoringSiteIdV1 } from "./tisly-monitoring-layout-v1.js";
@@ -60,7 +61,7 @@ function writeStore(store: MonitoringReportPhotoSlotsStoreV1): void {
   const filePath = getStorePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   store.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 const PHOTO_TYPES = new Set([

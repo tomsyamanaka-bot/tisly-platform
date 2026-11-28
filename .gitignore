@@ -24,6 +24,8 @@ server/data/*.db
 server/data/*.db-*
 server/data/siem/
 server/data/backups/
+server/data/persistent-backups/
+server/data/infra-care/
 server/.env
 server/.env.production
 .env.production

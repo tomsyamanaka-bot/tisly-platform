@@ -4,6 +4,7 @@
 import fs from "fs";
 import path from "path";
 import { v4 as uuid } from "uuid";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 export type QnapSaveDebugLogEntryV1 = {
   id: string;
@@ -67,7 +68,7 @@ function writeStore(store: DebugLogStoreV1): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   store.updatedAt = new Date().toISOString();
   store.entries = store.entries.slice(-MAX_ENTRIES);
-  fs.writeFileSync(filePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 export function appendQnapSaveDebugLogV1(

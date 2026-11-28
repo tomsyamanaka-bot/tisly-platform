@@ -696,6 +696,45 @@ function toggleOpsPanels(_show) {
   }
 }
 
+function hubRoleSeesInfraCare(role) {
+  const name = String(role || "").trim();
+  if (!name || name === "viewer" || name === "customer") return false;
+  if (name === "surveyor") return false;
+  return true;
+}
+
+async function loadHubInfraCare(role) {
+  const card = document.getElementById("hub-infra-care");
+  if (!card) return;
+  if (!hubRoleSeesInfraCare(role)) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  const backupEl = document.getElementById("hub-infra-backup");
+  const sslEl = document.getElementById("hub-infra-ssl");
+  try {
+    const res = await fetch("/api/health", { cache: "no-store" });
+    const data = await res.json();
+    const care = data.infraCare || {};
+    if (backupEl) {
+      backupEl.textContent = care.lastBackupAt
+        ? `最新バックアップ: ${care.lastBackupAt}`
+        : "最新バックアップ: まだありません";
+    }
+    if (sslEl) {
+      const days = care.sslDaysRemaining;
+      sslEl.textContent =
+        days == null
+          ? "SSL証明書残り日数: 未確認"
+          : `SSL証明書残り日数: ${days}日`;
+    }
+  } catch {
+    if (backupEl) backupEl.textContent = "最新バックアップ: 取得できません";
+    if (sslEl) sslEl.textContent = "SSL証明書残り日数: 取得できません";
+  }
+}
+
 async function loadHubApps() {
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (!token) return;
@@ -710,6 +749,7 @@ async function loadHubApps() {
   toggleOpsPanels(false);
   document.getElementById("hub-role-label").textContent =
     `${data.customerCode} でログイン中`;
+  void loadHubInfraCare(data.role);
   renderPracticalApps(data.practicalApps);
   renderMonitoredProperties(data.monitoredProperties);
   const moreApps = document.getElementById("hub-more-apps");

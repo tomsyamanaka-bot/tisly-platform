@@ -31,7 +31,7 @@ import {
   resolveOperatorSiteIdV1,
 } from "./security-floor-fallback-v1.js";
 import { refreshSecurityRemoteConfigV1 } from "./security-floor-remote-config-v1.js";
-import { refreshSecurityProToolsSiteV1 } from "./security-floor-pro-tools-v1.js";
+import { refreshSecurityProToolsSiteV1 } from "./security-floor-pro-tools-v1.js?v=2612";
 import {
   hideToyoshimaDashboard,
   isToyoshimaSecuritySite,

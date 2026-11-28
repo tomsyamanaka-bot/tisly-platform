@@ -11,6 +11,7 @@ import {
   refreshSecurityBridgeV1,
 } from "./floorplan-presets-v1.js";
 import type { FloorplanConfigV1 } from "./floorplan-types-v1.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,11 +39,10 @@ function readAll(): FloorplanConfigV1[] {
   const p = configsPath();
   if (!fs.existsSync(p)) {
     const seeded = listFloorplanPresetsV1();
-    fs.writeFileSync(p, JSON.stringify(seeded, null, 2), "utf8");
-    fs.writeFileSync(
+    writeTextAtomicV1(p, JSON.stringify(seeded, null, 2));
+    writeTextAtomicV1(
       activePath(),
-      JSON.stringify({ activeId: seeded[0].id }, null, 2),
-      "utf8"
+      JSON.stringify({ activeId: seeded[0].id }, null, 2)
     );
     return seeded;
   }
@@ -56,7 +56,7 @@ function readAll(): FloorplanConfigV1[] {
 
 function writeAll(list: FloorplanConfigV1[]): void {
   ensureDir();
-  fs.writeFileSync(configsPath(), JSON.stringify(list, null, 2), "utf8");
+  writeTextAtomicV1(configsPath(), JSON.stringify(list, null, 2));
 }
 
 export function listFloorplanConfigsV1(): FloorplanConfigV1[] {
@@ -80,10 +80,9 @@ export function setActiveFloorplanIdV1(id: string): boolean {
   const found = list.find((c) => c.id === id);
   if (!found) return false;
   ensureDir();
-  fs.writeFileSync(
+  writeTextAtomicV1(
     activePath(),
-    JSON.stringify({ activeId: id }, null, 2),
-    "utf8"
+    JSON.stringify({ activeId: id }, null, 2)
   );
   return true;
 }
@@ -123,10 +122,9 @@ export function saveFloorplanConfigV1(
   setActiveFloorplanIdV1(refreshed.id);
   // Security が読む正本としても書き出し
   ensureDir();
-  fs.writeFileSync(
+  writeTextAtomicV1(
     path.join(dataDir(), "tisly_floorplan_config.json"),
-    JSON.stringify(refreshed, null, 2),
-    "utf8"
+    JSON.stringify(refreshed, null, 2)
   );
   return refreshed;
 }

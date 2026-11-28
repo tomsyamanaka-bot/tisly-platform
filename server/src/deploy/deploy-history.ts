@@ -7,6 +7,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { v4 as uuid } from "uuid";
 import { getBuildVersion } from "./build-version.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.join(__dirname, "..", "..");
@@ -41,7 +42,7 @@ function writeAll(entries: DeployHistoryEntry[]): void {
   const dir = path.dirname(HISTORY_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const trimmed = entries.slice(0, MAX_ENTRIES);
-  fs.writeFileSync(HISTORY_FILE, JSON.stringify(trimmed, null, 2), "utf8");
+  writeTextAtomicV1(HISTORY_FILE, JSON.stringify(trimmed, null, 2));
 }
 
 export function appendDeployHistory(

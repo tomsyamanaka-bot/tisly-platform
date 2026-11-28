@@ -681,6 +681,10 @@ export async function recordToyoshimaHeartbeatV1(input: {
     /* 通信復旧で Shelly リトライ枠をリセット */
     shellyKickCount: 0,
   };
+  const { resetShellyOutageRetriesV1 } = await import(
+    "./home-shelly-failsafe-v1.js"
+  );
+  resetShellyOutageRetriesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1);
   getBuilding(input.building).online = true;
   const recovery = await deliverCommRecoveryV1({
     siteId: HOME_JP_TOYOSHIMA_SITE_ID_V1,

@@ -4,6 +4,7 @@
  */
 
 import fs from "node:fs";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -192,7 +193,7 @@ function persistBufferSafe(): void {
       })),
     };
     // 既存ファイルは上書きだが内容は全サイト merge 保持
-    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), "utf8");
+    writeTextAtomicV1(filePath, JSON.stringify(payload, null, 2));
   } catch {
     /* バッファ失敗でも受信は継続 */
   }

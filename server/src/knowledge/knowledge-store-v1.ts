@@ -20,6 +20,7 @@ import {
   enqueueKnowledgeSearchIndexSyncV1,
 } from "./knowledge-qnap-enqueue-v1.js";
 import { TISLY_UNIFIED_GENRES_V1 } from "../shared/genres/tisly-genres-v1.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 const ID_RE = /^[A-Z0-9][A-Z0-9_-]{2,63}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,8 +39,7 @@ function readJsonFile<T>(filePath: string): T | null {
 }
 
 function writeJsonFile(filePath: string, data: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 function normalizeStringArray(raw: unknown): string[] {

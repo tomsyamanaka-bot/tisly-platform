@@ -1326,8 +1326,12 @@ homeRouter.put("/hardware/shelly-failsafe", (req, res) => {
     const authKeyRaw = req.body?.shellyAuthKey;
     const patch: {
       autoRebootEnabled?: boolean;
+      shellyEnabled?: boolean;
       shellyHost?: string;
+      shellyServerUri?: string;
       shellyCloudId?: string;
+      shellyDeviceId?: string;
+      shellyChannel?: number;
       shellyAuthKey?: string;
       cooldownMinutes?: number;
     } = {
@@ -1335,13 +1339,29 @@ homeRouter.put("/hardware/shelly-failsafe", (req, res) => {
         req.body?.autoRebootEnabled !== undefined
           ? Boolean(req.body.autoRebootEnabled)
           : undefined,
+      shellyEnabled:
+        req.body?.shellyEnabled !== undefined
+          ? Boolean(req.body.shellyEnabled)
+          : undefined,
       shellyHost:
         req.body?.shellyHost !== undefined
           ? String(req.body.shellyHost)
           : undefined,
+      shellyServerUri:
+        req.body?.shellyServerUri !== undefined
+          ? String(req.body.shellyServerUri)
+          : undefined,
       shellyCloudId:
         req.body?.shellyCloudId !== undefined
           ? String(req.body.shellyCloudId)
+          : undefined,
+      shellyDeviceId:
+        req.body?.shellyDeviceId !== undefined
+          ? String(req.body.shellyDeviceId)
+          : undefined,
+      shellyChannel:
+        req.body?.shellyChannel !== undefined
+          ? Number(req.body.shellyChannel)
           : undefined,
       cooldownMinutes:
         req.body?.cooldownMinutes !== undefined

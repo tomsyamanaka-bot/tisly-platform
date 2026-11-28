@@ -5,6 +5,7 @@
 import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import { fileURLToPath } from "url";
 import { MOCK_REAL_GUARDS } from "../config/production-env-checker.js";
 import {
@@ -437,7 +438,7 @@ export function readLastDryRunAt(): string | null {
 export function writeLastDryRunReport(report: DeployDryRunReport): void {
   const dir = path.dirname(LAST_DRY_RUN_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(LAST_DRY_RUN_FILE, JSON.stringify(report, null, 2), "utf8");
+  writeTextAtomicV1(LAST_DRY_RUN_FILE, JSON.stringify(report, null, 2));
 }
 
 /** dry-run 評価用 — 未設定時は .env.production.example 想定で補完 */

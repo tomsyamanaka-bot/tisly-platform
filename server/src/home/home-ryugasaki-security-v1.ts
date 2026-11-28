@@ -27,6 +27,10 @@ import {
 import { siteAllowsLiveWatchV1 } from "./site-lifecycle-v1.js";
 import { recordSystemLogV1 } from "./home-system-log-v1.js";
 import {
+  evaluateShellyHeartbeatGapV1,
+  resetShellyOutageRetriesV1,
+} from "./home-shelly-failsafe-v1.js";
+import {
   deliverCommRecoveryV1,
   noteCommOfflineV1,
   resetCommRecoveryForTestV1,
@@ -488,6 +492,7 @@ export async function recordRyugasakiHeartbeatV1(input: {
   doLimitCuts?: unknown;
 }): Promise<{ online: true; boardTempC: number | null }> {
   runtime.lastHeartbeatAt = nowIso();
+  resetShellyOutageRetriesV1(HOME_JP_RYUGASAKI_SITE_ID_V1);
   await deliverCommRecoveryV1({
     siteId: HOME_JP_RYUGASAKI_SITE_ID_V1,
     deviceKey: "main",
@@ -548,6 +553,7 @@ export async function runRyugasakiHeartbeatWatchdogV1(): Promise<void> {
   );
   if (online) {
     runtime.lossNotified = false;
+    resetShellyOutageRetriesV1(HOME_JP_RYUGASAKI_SITE_ID_V1);
     return;
   }
   if (isMaintenanceActiveV1(HOME_JP_RYUGASAKI_SITE_ID_V1)) {
@@ -564,6 +570,11 @@ export async function runRyugasakiHeartbeatWatchdogV1(): Promise<void> {
     }
     return;
   }
+  await evaluateShellyHeartbeatGapV1({
+    siteId: HOME_JP_RYUGASAKI_SITE_ID_V1,
+    lastHeartbeatAt: runtime.lastHeartbeatAt,
+    deviceLabel: "主装置",
+  });
   if (runtime.lossNotified) return;
   runtime.lossNotified = true;
   noteCommOfflineV1(HOME_JP_RYUGASAKI_SITE_ID_V1, "main", Date.now(), true);

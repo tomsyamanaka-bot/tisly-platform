@@ -3039,6 +3039,28 @@ body.sf-customer #sf-staff-notify {
   color: #92400e;
 }
 
+.sf-shelly-reboot-btn {
+  min-height: 56px;
+  width: 100%;
+  border: none;
+  border-radius: 14px;
+  background: #c2410c;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.sf-shelly-reboot-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+body.sf-customer #sf-shelly-link,
+body.sf-customer #sf-infra-care {
+  display: none !important;
+}
+
 .sf-pro-action-ghost {
   background: #fff;
   border-color: #cbd5e1;

@@ -1,6 +1,7 @@
 /** TiSLY Monitoring 3D V3.1 — mapAsset 登録・一覧・transform 保存 */
 
 import fs from "fs";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import path from "path";
 import crypto from "crypto";
 import type { MonitoringMapFloorLevelV1 } from "./tisly-monitoring-map-asset-v1.js";
@@ -133,7 +134,7 @@ function writeStore(store: MonitoringMapAssetsStoreV1): void {
   const filePath = getStorePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   store.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 function ensureSite(store: MonitoringMapAssetsStoreV1, siteId: string): MonitoringMapAssetsSiteEntryV1 {

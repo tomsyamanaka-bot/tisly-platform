@@ -21,6 +21,7 @@ import { pingRedis } from "../../redis/redis-client.js";
 import { getRateLimitProviderName } from "../../redis/rate-limit-redis.js";
 import { getInfrastructureStatuses } from "../../infrastructure/status.js";
 import { getBuildVersion } from "../../deploy/build-version.js";
+import { infraCarePublicViewV1 } from "../../ops/infra-care-status-v1.js";
 import { probePdfEngineHealth } from "../../business/pdf/pdf-engine-status.js";
 import { runPdfDiagnosticsV1 } from "../../business/pdf/pdf-diagnostics-v1.js";
 import { getQnapStorageHealthV1 } from "../../storage/qnap-storage-v1-config.js";
@@ -244,6 +245,7 @@ async function buildFullHealthResponse() {
       },
     },
     demoMode: config.demoMode,
+    infraCare: infraCarePublicViewV1(),
   };
 }
 

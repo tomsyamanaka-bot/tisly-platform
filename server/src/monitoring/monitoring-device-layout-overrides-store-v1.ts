@@ -1,6 +1,7 @@
 /** TiSLY Monitoring 3D V3.1 — センサー/機器 3D 座標オーバーライド */
 
 import fs from "fs";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import path from "path";
 import type { MonitoringDeviceTypeV1 } from "./tisly-monitoring-layout-v1.js";
 
@@ -62,7 +63,7 @@ function writeStore(store: MonitoringDeviceLayoutOverridesStoreV1): void {
   const filePath = getStorePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   store.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 function normalizePosition(raw: Partial<{ x: number; y: number; z: number }> | undefined) {

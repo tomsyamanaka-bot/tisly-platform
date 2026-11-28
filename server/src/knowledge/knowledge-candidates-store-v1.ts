@@ -8,6 +8,7 @@ import { getKnowledgeDataRoot, ensureKnowledgeFolderStructure } from "./knowledg
 import { enqueueKnowledgeCandidateSyncV1 } from "./knowledge-qnap-enqueue-v1.js";
 import { saveKnowledgeCardV1, getKnowledgeCardV1 } from "./knowledge-store-v1.js";
 import type { KnowledgeCardV1 } from "./knowledge-types.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 const ID_RE = /^KC-[A-Z0-9]{8,16}$/;
 
@@ -33,7 +34,7 @@ function readCandidate(filePath: string): KnowledgeCandidateV1 | null {
 
 function writeCandidate(candidate: KnowledgeCandidateV1, opts?: { skipQnapQueue?: boolean }): void {
   const filePath = path.join(candidatesDir(), `${candidate.id}.json`);
-  fs.writeFileSync(filePath, `${JSON.stringify(candidate, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(candidate, null, 2)}\n`);
   if (!opts?.skipQnapQueue) {
     enqueueKnowledgeCandidateSyncV1(candidate.id);
   }

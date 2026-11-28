@@ -38,6 +38,10 @@ import { getTislyOtaVersionV1 } from "../firmware/tisly-rp2350-ota-v1.js";
 import { sendWebPush } from "../notification/channels/web-push.js";
 import { recordSystemLogV1 } from "./home-system-log-v1.js";
 import {
+  evaluateShellyHeartbeatGapV1,
+  resetShellyOutageRetriesV1,
+} from "./home-shelly-failsafe-v1.js";
+import {
   buildBoardTempEmergencyPushV1,
   buildBoardTempTomsPushV1,
   customerBoardTempLevelV1,
@@ -402,6 +406,7 @@ export async function runItabashiHeartbeatWatchdogV1(): Promise<void> {
   );
   if (online) {
     itabashiLossNotified = false;
+    resetShellyOutageRetriesV1(HOME_ITABASHI_LIVE_SITE_ID_V1);
     return;
   }
   if (isMaintenanceActiveV1(HOME_ITABASHI_LIVE_SITE_ID_V1)) {
@@ -417,6 +422,11 @@ export async function runItabashiHeartbeatWatchdogV1(): Promise<void> {
     }
     return;
   }
+  await evaluateShellyHeartbeatGapV1({
+    siteId: HOME_ITABASHI_LIVE_SITE_ID_V1,
+    lastHeartbeatAt: status.lastHeartbeatAt,
+    deviceLabel: "主装置",
+  });
   if (itabashiLossNotified) return;
   itabashiLossNotified = true;
   noteCommOfflineV1(HOME_ITABASHI_LIVE_SITE_ID_V1, "main", Date.now(), true);

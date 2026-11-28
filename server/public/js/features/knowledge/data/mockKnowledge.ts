@@ -2579,3 +2579,38 @@ export const MOCK_WDT_HANG_GUARD_ITEMS: KnowledgeItem[] = [
     ].join("\n"),
   },
 ];
+
+export const INFRA_CARE_KNOWLEDGE_TITLES = [
+  "【保守インフラ標準】VPS自動世代バックアップ・SSL期限監視・Shellyコールドリブート連携仕様",
+] as const;
+
+/** 世代バックアップと SSL・Shelly（末尾追記） */
+export const MOCK_INFRA_CARE_ITEMS: KnowledgeItem[] = [
+  {
+    id: "kn-seed-infra-care-backup-ssl-shelly-001",
+    title: INFRA_CARE_KNOWLEDGE_TITLES[0],
+    summary: [
+      "顧客設定と SQLite を JST 3時以降に14世代残す。",
+      "証明書が14日以下なら社内へ保守異常を出す。",
+      "Shelly は5秒タイマーと30分ロック、最大2回。",
+    ].join(""),
+    genre: "IOT関連",
+    tags: [
+      "#バックアップ",
+      "#SSL監視",
+      "#Shelly",
+      "#コールドリブート",
+      "#インフラ保守",
+      "#TiSLY_Core",
+    ],
+    pdf_url: null,
+    createdAt: "2026-11-28T04:00:00.000Z",
+    body: [
+      "JSON は一時ファイルから rename する。",
+      "認証キーは画面で **** 。Git に置かない。",
+      "手動再起動は /app の選択中物件だけ。",
+      "未設定は Shelly未連携。",
+      "お客様画面には出さない。",
+    ].join("\n"),
+  },
+];

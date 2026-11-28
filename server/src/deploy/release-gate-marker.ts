@@ -5,6 +5,7 @@
 import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,7 @@ export function readReleaseGateMarker(): ReleaseGateMarker | null {
 export function writeReleaseGateMarker(payload: ReleaseGateMarker): void {
   const dir = path.dirname(RELEASE_GATE_MARKER);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(RELEASE_GATE_MARKER, JSON.stringify(payload, null, 2), "utf8");
+  writeTextAtomicV1(RELEASE_GATE_MARKER, JSON.stringify(payload, null, 2));
 }
 
 /** npm run build 後 — commit を現在 HEAD に同期（test/tsc は未実行のため false） */

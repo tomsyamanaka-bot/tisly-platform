@@ -1,6 +1,7 @@
 /** TiSLY Monitoring 3D V3.4 — デバイス別 現調写真 / PDF / Customer 資料紐づけ */
 
 import fs from "fs";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 import path from "path";
 import crypto from "crypto";
 import { resolveMonitoringSiteIdV1 } from "./tisly-monitoring-layout-v1.js";
@@ -308,7 +309,7 @@ function writeStore(store: MonitoringDeviceAttachmentsStoreV1): void {
   const filePath = getStorePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   store.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 export function listMonitoringDeviceAttachmentsV1(

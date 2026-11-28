@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { v4 as uuid } from "uuid";
 import { getKnowledgeQnapSyncQueuePath } from "./knowledge-paths-v1.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 export type KnowledgeQnapQueueStatusV1 = "pending" | "uploading" | "success" | "failed";
 
@@ -92,7 +93,7 @@ function writeQueue(queue: KnowledgeQnapSyncQueueV1): void {
   const filePath = getKnowledgeQnapSyncQueuePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   queue.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, `${JSON.stringify(queue, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(queue, null, 2)}\n`);
 }
 
 function readFailureLog(): KnowledgeQnapSyncFailureLogEntryV1[] {
@@ -117,10 +118,9 @@ function appendFailureLog(entry: Omit<KnowledgeQnapSyncFailureLogEntryV1, "id" |
     id: uuid(),
     at: new Date().toISOString(),
   });
-  fs.writeFileSync(
+  writeTextAtomicV1(
     filePath,
-    `${JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), entries: entries.slice(0, MAX_FAILURE_LOG) }, null, 2)}\n`,
-    "utf8"
+    `${JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), entries: entries.slice(0, MAX_FAILURE_LOG) }, null, 2)}\n`
   );
 }
 

@@ -6,6 +6,7 @@
 import fs from "fs";
 import path from "path";
 import { v4 as uuid } from "uuid";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 export type AttendancePunchTypeV1 = "clock_in" | "clock_out";
 
@@ -52,7 +53,7 @@ function readAllLogs(): AttendancePunchLogV1[] {
 
 function writeAllLogs(logs: AttendancePunchLogV1[]): void {
   const filePath = getStorePath();
-  fs.writeFileSync(filePath, JSON.stringify(logs, null, 2), "utf8");
+  writeTextAtomicV1(filePath, JSON.stringify(logs, null, 2));
 }
 
 function simulateRelayUnlock(

@@ -16,6 +16,7 @@ import { createGoogleCalendarEventForSync } from "../services/googleOAuthService
 import { getGoogleCalendarSettingsV1 } from "../schedule/google-calendar-sync-store.js";
 import { getDatabase } from "../db/database.js";
 import type { VoiceCallExtractionV1 } from "./voice-call-extract-v1.js";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 export interface VoiceCallCommitInputV1 {
   extraction: VoiceCallExtractionV1;
@@ -62,7 +63,7 @@ function appendCommitLog(entry: Record<string, unknown>): void {
     }
   }
   list.push(entry);
-  fs.writeFileSync(file, `${JSON.stringify(list, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(file, `${JSON.stringify(list, null, 2)}\n`);
 }
 
 function toRfc3339(localIso: string): string {
@@ -226,7 +227,7 @@ export async function commitVoiceCallSummaryV1(
       memo: memoBlock,
       createdAt: new Date().toISOString(),
     });
-    fs.writeFileSync(memoFile, `${JSON.stringify(memos, null, 2)}\n`, "utf8");
+    writeTextAtomicV1(memoFile, `${JSON.stringify(memos, null, 2)}\n`);
     memoSaved = true;
     memoTarget = "voice-call-memos";
   }

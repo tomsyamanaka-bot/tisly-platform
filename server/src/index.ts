@@ -14,6 +14,7 @@ import { startLiveOperationsMockPush } from "./toms/live-push-mock.js";
 import { startBackupScheduler } from "./backup/backup-scheduler.js";
 import { startHealthMonitor } from "./deploy/health-monitor.js";
 import { startWorkers } from "./workers/worker-runner.js";
+import { startInfraCareSchedulerV1 } from "./ops/infra-care-scheduler-v1.js";
 import { startSwitchBotBridgeWorker } from "./workers/switchbot-bridge-worker.js";
 import { startDemoResetCron, syncDemoResetFromEnv } from "./demo-kit/demo-reset-cron.js";
 import { logProductionEnvWarnings } from "./config/production-env-checker.js";
@@ -54,6 +55,7 @@ function startBackgroundServices(): void {
   startBackupScheduler();
   startHealthMonitor();
   startWorkers();
+  startInfraCareSchedulerV1();
   startSwitchBotBridgeWorker();
 
   void probePdfEngineHealth().catch((e) => {

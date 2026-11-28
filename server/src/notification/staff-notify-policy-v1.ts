@@ -125,7 +125,9 @@ export function classifyStaffEventClassV1(
     name.includes("board_temp") ||
     name.includes("ops_cabinet_danger") ||
     name.includes("ops_wdt_frequent") ||
-    name.includes("ops_sensor_flood")
+    name.includes("ops_sensor_flood") ||
+    name.includes("ssl_cert") ||
+    name.includes("cert_expir")
   ) {
     return "critical_maintenance";
   }

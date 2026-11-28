@@ -31,6 +31,7 @@ import { provisioningRouter } from "./api/routes/provisioning.js";
 import { tenantsRouter } from "./api/routes/tenants.js";
 import { reportsRouter } from "./api/routes/reports.js";
 import { healthFullRouter } from "./api/routes/health-full.js";
+import { infraCareRouter } from "./api/routes/infra-care-v1.js";
 import { customersRouter } from "./api/routes/customers.js";
 import { customerPortalRouter } from "./api/routes/customer-portal.js";
 import { customerUsersRouter } from "./api/routes/customer-users.js";
@@ -270,6 +271,7 @@ export function createApp(): express.Application {
   app.use("/api/settings", requireAdminAuth, settingsRouter);
   app.use("/api/recovery", requireAdminAuth, opsCustomerScopeMiddleware, tenantQueryGuard, recoveryRouter);
   app.use("/api/qnap", requireAdminAuth, opsCustomerScopeMiddleware, tenantQueryGuard, qnapRouter);
+  app.use("/api/ops/infra-care", requireAdminAuth, infraCareRouter);
   app.use("/api/ops", requireAdminAuth, socNocRouter);
   app.use("/api/ops", requireAdminAuth, opsDataRouter);
   app.use("/api/billing", billingRouter);

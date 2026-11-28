@@ -5,6 +5,7 @@
 import fs from "fs";
 import path from "path";
 import { v4 as uuid } from "uuid";
+import { writeTextAtomicV1 } from "../ops/atomic-json-v1.js";
 
 export type EstimateInvoiceQnapPendingStatusV1 =
   | "pending"
@@ -70,7 +71,7 @@ function writeQueue(queue: EstimateInvoiceQnapPendingQueueV1): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   queue.updatedAt = new Date().toISOString();
   queue.items = queue.items.slice(-MAX_QUEUE);
-  fs.writeFileSync(filePath, `${JSON.stringify(queue, null, 2)}\n`, "utf8");
+  writeTextAtomicV1(filePath, `${JSON.stringify(queue, null, 2)}\n`);
 }
 
 export function enqueueEstimateInvoiceQnapPendingV1(input: {
