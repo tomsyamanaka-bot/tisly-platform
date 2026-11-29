@@ -46,6 +46,7 @@ import {
 } from "../firmware/tisly-site-target-version-v1.js";
 import {
   isOfferedFirmwareCurrentV1,
+  readTislyOtaLatestReportedAtV1,
   readTislyOtaReportedFirmwareV1,
 } from "../firmware/tisly-rp2350-ota-v1.js";
 import { setSecuritySensorStateV1 } from "../security-floor/security-floor-sites-v1.js";
@@ -165,6 +166,19 @@ function pushLog(message: string): void {
   runtime.logs.length = 40;
 }
 
+/** テストは手元の時刻だけを見る。保存済み報告は混ぜない。 */
+let keepRisingIgnoreStoredHeartbeat = false;
+
+/**
+ * メモリが空なら、心拍で残した報告時刻を使う。
+ * 詳細画面と信号機が同じ最終受信を見る。
+ */
+function keepRisingHeartbeatAtV1(): string | null {
+  if (runtime.lastHeartbeatAt) return runtime.lastHeartbeatAt;
+  if (keepRisingIgnoreStoredHeartbeat) return null;
+  return readTislyOtaLatestReportedAtV1("keeprising");
+}
+
 /** テスト用。信号機が詳細と同じ最終心拍を読めるようにする。 */
 export function setKeepRisingHeartbeatAtForTestV1(
   at: string | null,
@@ -175,6 +189,7 @@ export function setKeepRisingHeartbeatAtForTestV1(
 }
 
 export function resetKeepRisingSecurityStateForTestV1(): void {
+  keepRisingIgnoreStoredHeartbeat = true;
   runtime.inputs = { 1: false, 2: false, 3: false, 4: false };
   runtime.queue = [];
   runtime.lastHeartbeatAt = null;
@@ -645,8 +660,9 @@ export function buildKeepRisingStatusV1(nowMs: number = Date.now()) {
   const settings = getKeepRisingCustomerSettingsV1();
   const delivered = deliverKeepRisingDeviceSettingsV1(new Date(nowMs));
   const astro = keepRisingAstroWindowV1(settings, new Date(nowMs));
+  const lastHeartbeatAt = keepRisingHeartbeatAtV1();
   const online = isHeartbeatOnlineV1(
-    runtime.lastHeartbeatAt,
+    lastHeartbeatAt,
     nowMs,
     KEEPRISING_HEARTBEAT_OFFLINE_MS_V1
   );
@@ -667,7 +683,7 @@ export function buildKeepRisingStatusV1(nowMs: number = Date.now()) {
     offlineAfterMs: KEEPRISING_HEARTBEAT_OFFLINE_MS_V1,
     online,
     isHardwareOnline: online,
-    lastHeartbeatAt: runtime.lastHeartbeatAt,
+    lastHeartbeatAt,
     boardTempC: runtime.boardTempC,
     cabinetTemp: runtime.boardTempC,
     boardTemp: runtime.boardTempC,

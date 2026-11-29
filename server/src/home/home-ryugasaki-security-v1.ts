@@ -36,7 +36,10 @@ import {
   resetCommRecoveryForTestV1,
 } from "./home-comm-recovery-v1.js";
 import { durationSecForDoChannelV1 } from "./home-ryugasaki-settings-v1.js";
-import { isOfferedFirmwareCurrentV1 } from "../firmware/tisly-rp2350-ota-v1.js";
+import {
+  isOfferedFirmwareCurrentV1,
+  readTislyOtaLatestReportedAtV1,
+} from "../firmware/tisly-rp2350-ota-v1.js";
 
 export const RYUGASAKI_CUSTOMER_CODE_V1 = "WASHMATE001";
 export const RYUGASAKI_DISPLAY_NAME_V1 = "ウォッシュメイト龍ヶ崎店";
@@ -124,7 +127,21 @@ function emptyRuntime(): RuntimeV1 {
 
 const runtime: RuntimeV1 = emptyRuntime();
 
+/** テストは保存済みの報告時刻を混ぜない。 */
+let ryugasakiIgnoreStoredHeartbeat = false;
+
+/**
+ * メモリが空なら、心拍で残した報告時刻を使う。
+ * 信号機と詳細が同じ最終受信を見る。
+ */
+function ryugasakiHeartbeatAtV1(): string | null {
+  if (runtime.lastHeartbeatAt) return runtime.lastHeartbeatAt;
+  if (ryugasakiIgnoreStoredHeartbeat) return null;
+  return readTislyOtaLatestReportedAtV1("ryugasaki");
+}
+
 export function resetRyugasakiSecurityStateForTestV1(): void {
+  ryugasakiIgnoreStoredHeartbeat = true;
   const next = emptyRuntime();
   runtime.inputs = next.inputs;
   runtime.outputs = next.outputs;
@@ -598,8 +615,9 @@ export async function runRyugasakiHeartbeatWatchdogV1(): Promise<void> {
 }
 
 export function buildRyugasakiStatusV1(nowMs: number = Date.now()) {
+  const lastHeartbeatAt = ryugasakiHeartbeatAtV1();
   const online = isHeartbeatOnlineV1(
-    runtime.lastHeartbeatAt,
+    lastHeartbeatAt,
     nowMs,
     RYUGASAKI_HEARTBEAT_OFFLINE_MS_V1
   );
@@ -616,9 +634,9 @@ export function buildRyugasakiStatusV1(nowMs: number = Date.now()) {
     offlineAfterMs: RYUGASAKI_HEARTBEAT_OFFLINE_MS_V1,
     online,
     isHardwareOnline: online,
-    lastHeartbeatAt: runtime.lastHeartbeatAt,
-    lastHeartbeatLabelJst: runtime.lastHeartbeatAt
-      ? jstLabel(runtime.lastHeartbeatAt)
+    lastHeartbeatAt,
+    lastHeartbeatLabelJst: lastHeartbeatAt
+      ? jstLabel(lastHeartbeatAt)
       : null,
     boardTempC: runtime.boardTempC,
     firmwareVersion: runtime.firmwareVersion,

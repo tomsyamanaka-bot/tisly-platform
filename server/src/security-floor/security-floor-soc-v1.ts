@@ -9,6 +9,8 @@ import {
   listSecuritySitesV1,
   SECURITY_FLOOR_TOYOSHIMA_SITE_ID_V1,
   SECURITY_FLOOR_ITABASHI_LIVE_SITE_ID_V1,
+  SECURITY_FLOOR_KEEPRISING_SITE_ID_V1,
+  SECURITY_FLOOR_RYUGASAKI_SITE_ID_V1,
   sensorKindIconV1,
   setSecuritySensorStateV1,
   setSecuritySocSensorListenerV1,
@@ -18,7 +20,13 @@ import {
 import { getHeartbeatDebugSnapshot } from "../remote-test/remote-test-state.js";
 import { getToyoshimaSocHeartbeatSnapshotV1 } from "../home/home-toyoshima-security-v1.js";
 import { buildItabashiStatusSsotV1 } from "../home/home-itabashi-comm-v1.js";
-import { TISLY_HEARTBEAT_OFFLINE_MS_V1 } from "../home/home-heartbeat-standard-v1.js";
+import {
+  TISLY_HEARTBEAT_OFFLINE_MS_V1,
+  TISLY_HEARTBEAT_UI_ONLINE_MS_V1,
+  isHeartbeatOnlineV1,
+} from "../home/home-heartbeat-standard-v1.js";
+import { buildKeepRisingStatusV1 } from "../home/home-keeprising-security-v1.js";
+import { buildRyugasakiStatusV1 } from "../home/home-ryugasaki-security-v1.js";
 
 /** 最終 heartbeat から標準猶予内ならオンライン
  * （RP2350 は 5 分周期送信 · 途絶 5分30秒） */
@@ -302,6 +310,8 @@ export function buildSecuritySocOverlayV1(
   // 豊島邸は Toyoshima runtime を唯一の心拍ソースにする
   const isToyoshima = site.id === SECURITY_FLOOR_TOYOSHIMA_SITE_ID_V1;
   const isItabashi = site.id === SECURITY_FLOOR_ITABASHI_LIVE_SITE_ID_V1;
+  const isKeepRising = site.id === SECURITY_FLOOR_KEEPRISING_SITE_ID_V1;
+  const isRyugasaki = site.id === SECURITY_FLOOR_RYUGASAKI_SITE_ID_V1;
   let lastHeartbeatAt: string | null = null;
   let deviceOnline = false;
   if (isToyoshima) {
@@ -312,6 +322,16 @@ export function buildSecuritySocOverlayV1(
     const ih = buildItabashiStatusSsotV1();
     lastHeartbeatAt = ih.lastHeartbeatAt;
     deviceOnline = ih.isHardwareOnline;
+  } else if (isKeepRising || isRyugasaki) {
+    const row = isKeepRising
+      ? buildKeepRisingStatusV1()
+      : buildRyugasakiStatusV1();
+    lastHeartbeatAt = row.lastHeartbeatAt;
+    deviceOnline = isHeartbeatOnlineV1(
+      lastHeartbeatAt,
+      Date.now(),
+      TISLY_HEARTBEAT_UI_ONLINE_MS_V1
+    );
   } else {
     const hb = getHeartbeatDebugSnapshot();
     lastHeartbeatAt = hb.lastHeartbeatAt || null;

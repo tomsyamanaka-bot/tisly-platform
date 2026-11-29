@@ -1107,6 +1107,33 @@ export function deployTislyOtaFirmwareV1(input: {
   return { ok: true, channel, sites, message };
 }
 
+/**
+ * 保存済み報告のいちばん新しい時刻。
+ * 再起動でメモリの心拍が消えても、未受信と決めない。
+ */
+export function readTislyOtaLatestReportedAtV1(
+  siteKey: TislyOtaSiteKeyV1
+): string | null {
+  try {
+    const site = loadStore().sites[siteKey];
+    const rows = Object.values(site?.reported ?? {});
+    let latest: string | null = null;
+    let latestMs = Number.NEGATIVE_INFINITY;
+    for (const row of rows) {
+      const at = row?.reportedAt;
+      const ms = at ? Date.parse(at) : Number.NaN;
+      if (!Number.isFinite(ms)) continue;
+      if (ms >= latestMs) {
+        latest = at;
+        latestMs = ms;
+      }
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
 /** 保存済みの報告版だけを読む。更新予約は変えない */
 export function readTislyOtaReportedFirmwareV1(
   siteKey: TislyOtaSiteKeyV1,
