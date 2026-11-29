@@ -66,6 +66,8 @@ interface HealthSlotV1 {
   lastLanFlapPushMs?: number;
   /** 短時間再起動Pushの最終時刻 */
   lastShortRebootPushMs?: number;
+  /** 直前に稼働を受け取った時刻 */
+  lastSeenAtMs?: number;
 }
 
 interface HealthStateV1 {
@@ -212,6 +214,20 @@ function countKind(slot: HealthSlotV1, kind: "wdt" | "short"): number {
   return slot.events.filter((row) => row.kind === kind).length;
 }
 
+/** 保存前の最終受信。旧データは履歴から取る。 */
+function previousSeenAtMs(slot: HealthSlotV1): number | null {
+  if (
+    typeof slot.lastSeenAtMs === "number" &&
+    Number.isFinite(slot.lastSeenAtMs)
+  ) {
+    return slot.lastSeenAtMs;
+  }
+  const row = slot.history[slot.history.length - 1];
+  if (!row?.at) return null;
+  const ms = Date.parse(row.at);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 export function deviceHealthViewV1(
   siteId: string,
   nowMs: number = Date.now()
@@ -263,6 +279,8 @@ export interface ShortRebootNoteV1 {
   resetReason: string | null;
   resetLabel: string;
   ota: boolean;
+  /** 前回の受信時刻。経過の計算に使う。 */
+  prevSeenAtMs: number | null;
 }
 
 export function noteDeviceHealthV1(input: {
@@ -298,6 +316,7 @@ export function noteDeviceHealthV1(input: {
   if (uptime != null) {
     const prev = slot.uptimeSec;
     const prevMax = slot.maxUptimeSec;
+    const prevSeenAtMs = previousSeenAtMs(slot);
     // 稼働秒が5秒を超えて巻き戻ったときだけ、新しい再起動として数える。
     // 5分ごとの心拍で稼働秒が増えているあいだは、再起動を増やさない。
     const restarted =
@@ -315,6 +334,7 @@ export function noteDeviceHealthV1(input: {
         resetReason: reason,
         resetLabel: resetReasonLabelV1(reason),
         ota: reason === "OTA",
+        prevSeenAtMs,
       };
     }
     // 正常なOTA更新の再起動は、WDT頻発の回数に加えない。
@@ -336,6 +356,7 @@ export function noteDeviceHealthV1(input: {
     slot.maxUptimeSec = restarted
       ? uptime
       : Math.max(prevMax ?? 0, uptime);
+    slot.lastSeenAtMs = nowMs;
   }
   if (reason) slot.resetReason = reason;
   slot.history.push({

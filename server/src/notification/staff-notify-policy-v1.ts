@@ -154,6 +154,18 @@ export function classifyStaffEventClassV1(
   return "passthrough";
 }
 
+/**
+ * 再起動とLAN瞬断の題は短い。
+ * 社内接頭辞を足すとロック画面で切れる。
+ */
+function keepsLockTitleV1(title: string): boolean {
+  const text = String(title || "").trim();
+  return (
+    text.startsWith("【再起動】") ||
+    text.startsWith("【LAN瞬断】")
+  );
+}
+
 function tempActive(slot: NotifySlotV1, nowMs: number): boolean {
   if (!slot.tempNotifyUntil) return false;
   const at = Date.parse(slot.tempNotifyUntil);
@@ -206,7 +218,8 @@ export function decideStaffNotifyV1(input: {
   if (eventClass === "critical_maintenance") {
     const deliver = slot.criticalEnabled !== false;
     const titled = String(input.title || "");
-    const keepTitle = titled.includes("[社内]");
+    const keepTitle =
+      titled.includes("[社内]") || keepsLockTitleV1(titled);
     return {
       eventClass,
       deliver,

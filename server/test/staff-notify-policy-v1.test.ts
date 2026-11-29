@@ -145,6 +145,29 @@ describe("staff-notify-policy-v1", () => {
     assert.equal(muted.deliver, false);
   });
 
+  it("keeps short reboot and LAN titles on the lock screen", () => {
+    resetStaffNotifyPolicyForTestV1();
+    const reboot = decideStaffNotifyV1({
+      siteId: TOYOSHIMA,
+      eventType: "short_reboot",
+      title: "【再起動】豊島邸（WDT自動復旧）",
+      nowMs: T0,
+      maintenanceActive: false,
+    });
+    assert.equal(reboot.deliver, true);
+    assert.equal(reboot.titleKind, "keep");
+    assert.equal(reboot.title, "【再起動】豊島邸（WDT自動復旧）");
+    const flap = decideStaffNotifyV1({
+      siteId: TOYOSHIMA,
+      eventType: "lan_flap",
+      title: "【LAN瞬断】豊島邸（切断1分12秒）",
+      nowMs: T0,
+      maintenanceActive: false,
+    });
+    assert.equal(flap.deliver, true);
+    assert.equal(flap.title, "【LAN瞬断】豊島邸（切断1分12秒）");
+  });
+
   it("keeps the staff notify card off the customer page", () => {
     const root = path.resolve("public");
     const staff = fs.readFileSync(

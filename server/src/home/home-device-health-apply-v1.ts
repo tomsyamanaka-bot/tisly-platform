@@ -8,6 +8,7 @@ import { sendWebPush } from "../notification/channels/web-push.js";
 import {
   markStaffLinkPushV1,
   noteDeviceHealthV1,
+  parseUptimeSecV1,
   readStaffLinkPushV1,
   type ShortRebootNoteV1,
 } from "./home-device-health-v1.js";
@@ -54,21 +55,65 @@ function staffLog(
   }
 }
 
+/** 社内Pushだけ。顧客の購読へは渡さない。 */
+export interface StaffLinkPushPayloadV1 {
+  title: string;
+  body: string;
+  eventType: string;
+  deviceId: string;
+  url: "/app/security";
+  audience: "toms";
+  data: { siteId: string; audience: "toms" };
+}
+
+type StaffLinkPushSenderV1 = (
+  input: StaffLinkPushPayloadV1
+) => Promise<unknown>;
+
+let pushSenderForTest: StaffLinkPushSenderV1 | null = null;
+
+/** テストだけ送信先を差し替える。本番は null。 */
+export function setDeviceHealthPushForTestV1(
+  sender: StaffLinkPushSenderV1 | null
+): void {
+  pushSenderForTest = sender;
+}
+
+function staffLinkPayload(
+  siteId: string,
+  title: string,
+  body: string,
+  eventType: string
+): StaffLinkPushPayloadV1 {
+  return {
+    title,
+    body,
+    eventType,
+    deviceId: siteId,
+    url: "/app/security",
+    audience: "toms",
+    data: { siteId, audience: "toms" },
+  };
+}
+
 async function staffPush(
   siteId: string,
   title: string,
+  body: string,
   eventType: string
 ): Promise<void> {
+  const payload = staffLinkPayload(
+    siteId,
+    title,
+    body,
+    eventType
+  );
   try {
-    await sendWebPush({
-      title,
-      body: "社内の稼働履歴で確認してください。",
-      eventType,
-      deviceId: siteId,
-      url: "/app/security",
-      audience: "toms",
-      data: { siteId, audience: "toms" },
-    });
+    if (pushSenderForTest) {
+      await pushSenderForTest(payload);
+      return;
+    }
+    await sendWebPush(payload);
   } catch (err) {
     console.error(
       "[device-health] link push",
@@ -86,12 +131,6 @@ export async function applyDeviceHealthV1(input: {
   nowMs?: number;
 }): Promise<DeviceHealthApplyResultV1> {
   const nowMs = input.nowMs ?? Date.now();
-  const quiet: LinkWatchPlanV1 = {
-    record: false,
-    push: false,
-    reason: "ignore",
-    message: "",
-  };
   let noted: ReturnType<typeof noteDeviceHealthV1> | null = null;
   try {
     noted = noteDeviceHealthV1(input);
@@ -156,11 +195,16 @@ export async function applyDeviceHealthV1(input: {
   } catch {
     /* 間隔が読めなくても履歴は残す */
   }
+  const name = opsSiteDisplayNameV1(input.siteId);
+  const uptimeSec = parseUptimeSecV1(input.uptimeSec);
+  const disconnectSec = parseDisconnectSecV1(input.disconnectSec);
   const lanFlap = planLanFlapV1({
-    disconnectSec: parseDisconnectSecV1(input.disconnectSec),
+    disconnectSec,
     maintenance,
     lastPushAtMs: stamps.lastLanFlapPushMs,
     nowMs,
+    siteName: name,
+    uptimeSec,
   });
   const rebootNote: ShortRebootNoteV1 | null =
     noted?.shortReboot ?? null;
@@ -174,12 +218,18 @@ export async function applyDeviceHealthV1(input: {
     maintenance,
     lastPushAtMs: stamps.lastShortRebootPushMs,
     nowMs,
+    siteName: name,
+    prevUptimeSec: rebootNote?.prevUptimeSec ?? null,
+    uptimeSec: rebootNote?.uptimeSec ?? uptimeSec,
+    prevSeenAtMs: rebootNote?.prevSeenAtMs ?? null,
   });
-  const name = opsSiteDisplayNameV1(input.siteId);
   if (lanFlap.record) {
     staffLog(input.siteId, lanFlap.message, {
       kind: "lan_flap",
-      disconnectSec: parseDisconnectSecV1(input.disconnectSec),
+      disconnectSec,
+      title: lanFlap.title,
+      body: lanFlap.body,
+      uptimeSec,
       push: lanFlap.push,
       reason: lanFlap.reason,
     });
@@ -191,7 +241,8 @@ export async function applyDeviceHealthV1(input: {
       }
       await staffPush(
         input.siteId,
-        `【LAN瞬断】[社内] ${name}：${lanFlap.message}`,
+        lanFlap.title,
+        lanFlap.body,
         "lan_flap"
       );
     }
@@ -200,6 +251,12 @@ export async function applyDeviceHealthV1(input: {
     staffLog(input.siteId, shortReboot.message, {
       kind: "short_reboot",
       resetReason: rebootNote?.resetReason ?? null,
+      resetLabel: rebootNote?.resetLabel ?? null,
+      prevUptimeSec: rebootNote?.prevUptimeSec ?? null,
+      uptimeSec: rebootNote?.uptimeSec ?? null,
+      prevSeenAtMs: rebootNote?.prevSeenAtMs ?? null,
+      title: shortReboot.title,
+      body: shortReboot.body,
       push: shortReboot.push,
       reason: shortReboot.reason,
     });
@@ -211,7 +268,8 @@ export async function applyDeviceHealthV1(input: {
       }
       await staffPush(
         input.siteId,
-        `【再起動】[社内] ${name}：${shortReboot.message}`,
+        shortReboot.title,
+        shortReboot.body,
         "short_reboot"
       );
     }

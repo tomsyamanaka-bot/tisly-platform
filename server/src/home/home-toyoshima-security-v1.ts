@@ -728,8 +728,8 @@ export async function recordToyoshimaHeartbeatV1(input: {
       at,
       building: input.building,
       kind: "lan_flap",
-      title: watch.lanFlap.message,
-      detail: "社内のみ",
+      title: watch.lanFlap.title || watch.lanFlap.message,
+      detail: watch.lanFlap.body || "社内のみ",
       audience: "toms",
     });
   }
@@ -738,8 +738,8 @@ export async function recordToyoshimaHeartbeatV1(input: {
       at,
       building: input.building,
       kind: "short_reboot",
-      title: watch.shortReboot.message,
-      detail: "社内のみ",
+      title: watch.shortReboot.title || watch.shortReboot.message,
+      detail: watch.shortReboot.body || "社内のみ",
       audience: "toms",
     });
   }
