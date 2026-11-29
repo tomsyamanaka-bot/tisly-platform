@@ -42,13 +42,18 @@ const { classifyStaffEventClassV1 } = await import(
   "../src/notification/staff-notify-policy-v1.js"
 );
 const {
+  SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1,
   SHELLY_FAILSAFE_MAX_RETRIES_V1,
   buildShellyCloudOffTimerBodyV1,
+  explainShellyCloudRelayResponseV1,
   maybeTriggerShellyAutoRebootV1,
   maskHomeShellyFailsafeV1,
+  resolveShellyCloudControlV1,
   runShellyColdPowerCycleFromConfigV1,
+  sanitizeShellyServerUriV1,
   setShellyCloudFetchForTestV1,
   shellyAutoRebootLockMsV1,
+  shellyCloudRelayIsDryRunV1,
   shellyHeartbeatGapDueV1,
   updateHomeShellyFailsafeV1,
 } = await import("../src/home/home-shelly-failsafe-v1.js");
@@ -195,6 +200,8 @@ describe("infra-care backup ssl shelly", () => {
     assert.equal(calls.length, 1);
     assert.match(calls[0] || "", /turn=off/);
     assert.match(calls[0] || "", /timer=5/);
+    assert.equal(locked.result?.dryRun, false);
+    assert.equal(locked.result?.message, SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1);
     assert.doesNotMatch(locked.result?.message || "", new RegExp(secret));
 
     const cooling = await maybeTriggerShellyAutoRebootV1({
@@ -227,6 +234,203 @@ describe("infra-care backup ssl shelly", () => {
     assert.equal(calls.length, 2);
   });
 
+  it("sanitizes a trailing slash comma or space before the live post", async () => {
+    const dirty = "  https://shelly-46-eu.shelly.cloud/ , ";
+    assert.equal(
+      sanitizeShellyServerUriV1(dirty),
+      "https://shelly-46-eu.shelly.cloud"
+    );
+    const saved = updateHomeShellyFailsafeV1(SITE, {
+      shellyEnabled: true,
+      shellyServerUri: dirty,
+      shellyDeviceId: "device-uri",
+      shellyChannel: 0,
+      shellyAuthKey: "uri-secret",
+      lastAutoRebootAt: null,
+    });
+    assert.equal(saved.shellyServerUri, "https://shelly-46-eu.shelly.cloud");
+    const target = resolveShellyCloudControlV1(saved);
+    assert.equal(
+      target?.url,
+      "https://shelly-46-eu.shelly.cloud/device/relay/control"
+    );
+    assert.equal(
+      resolveShellyCloudControlV1({
+        ...saved,
+        shellyServerUri:
+          "https://shelly-46-eu.shelly.cloud/device/relay/control/ ",
+      })?.url,
+      "https://shelly-46-eu.shelly.cloud/device/relay/control"
+    );
+    const calls: string[] = [];
+    setShellyCloudFetchForTestV1(async (url, init) => {
+      calls.push(`${url}\n${init.body}`);
+      return { ok: true, status: 200 };
+    });
+    const sent = await runShellyColdPowerCycleFromConfigV1({
+      siteId: SITE,
+    });
+    assert.equal(sent.ok, true);
+    assert.equal(sent.dryRun, false);
+    assert.match(calls[0] || "", /\/device\/relay\/control\n/);
+    assert.doesNotMatch(calls[0] || "", /cloud\/ ,/);
+    assert.match(calls[0] || "", /turn=off/);
+    assert.match(calls[0] || "", /timer=5/);
+  });
+
+  it("does not post when Shelly integration is OFF", async () => {
+    updateHomeShellyFailsafeV1(SITE, {
+      shellyEnabled: false,
+      autoRebootEnabled: false,
+      shellyServerUri: "https://shelly-46-eu.shelly.cloud",
+      shellyDeviceId: "device-off",
+      shellyAuthKey: "off-secret",
+      lastAutoRebootAt: null,
+    });
+    let calls = 0;
+    setShellyCloudFetchForTestV1(async () => {
+      calls += 1;
+      return { ok: true, status: 200 };
+    });
+    const manual = await runShellyColdPowerCycleFromConfigV1({
+      siteId: SITE,
+    });
+    const auto = await maybeTriggerShellyAutoRebootV1({
+      siteId: SITE,
+      buildingLabel: "主装置",
+    });
+    assert.equal(manual.ok, false);
+    assert.match(manual.message, /OFFのため送信しません/);
+    assert.equal(auto.triggered, false);
+    assert.equal(calls, 0);
+  });
+
+  it("keeps the 30 minute lock and stops a third kick in one outage", async () => {
+    updateHomeShellyFailsafeV1(SITE, {
+      shellyEnabled: true,
+      shellyServerUri: "https://shelly-46-eu.shelly.cloud",
+      shellyDeviceId: "device-lock",
+      shellyAuthKey: "lock-secret",
+      autoKickCount: 0,
+      lastAutoRebootAt: null,
+    });
+    let calls = 0;
+    setShellyCloudFetchForTestV1(async () => {
+      calls += 1;
+      return { ok: true, status: 200 };
+    });
+    const first = await maybeTriggerShellyAutoRebootV1({
+      siteId: SITE,
+      buildingLabel: "主装置",
+    });
+    const cooling = await maybeTriggerShellyAutoRebootV1({
+      siteId: SITE,
+      buildingLabel: "主装置",
+    });
+    assert.equal(first.triggered, true);
+    assert.equal(cooling.triggered, false);
+    assert.match(cooling.skippedReason || "", /30/);
+    assert.equal(calls, 1);
+    updateHomeShellyFailsafeV1(SITE, {
+      autoKickCount: 2,
+      lastAutoRebootAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+    });
+    const capped = await maybeTriggerShellyAutoRebootV1({
+      siteId: SITE,
+      buildingLabel: "主装置",
+    });
+    assert.equal(capped.triggered, false);
+    assert.match(capped.skippedReason || "", /リトライ上限/);
+    assert.equal(calls, 1);
+  });
+
+  it("posts to Shelly Cloud when SHELLY_MODE is mock outside tests", async () => {
+    assert.equal(
+      shellyCloudRelayIsDryRunV1({
+        nodeEnv: "production",
+        hasTestFetcher: false,
+      }),
+      false
+    );
+    assert.equal(
+      shellyCloudRelayIsDryRunV1({
+        nodeEnv: "test",
+        hasTestFetcher: false,
+      }),
+      true
+    );
+    const prevEnv = process.env.NODE_ENV;
+    const prevMode = process.env.SHELLY_MODE;
+    const originalFetch = globalThis.fetch;
+    const calls: Array<{ url: string; body: string }> = [];
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.SHELLY_MODE = "mock";
+      setShellyCloudFetchForTestV1(null);
+      updateHomeShellyFailsafeV1(SITE, {
+        shellyEnabled: true,
+        shellyServerUri: "https://shelly-46-eu.shelly.cloud/,",
+        shellyDeviceId: "device-live",
+        shellyChannel: 0,
+        shellyAuthKey: "live-secret",
+        lastAutoRebootAt: null,
+        autoKickCount: 0,
+      });
+      globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(url),
+          body: String(init?.body ?? ""),
+        });
+        return new Response(JSON.stringify({ isok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+      const sent = await runShellyColdPowerCycleFromConfigV1({
+        siteId: SITE,
+      });
+      assert.equal(sent.ok, true);
+      assert.equal(sent.dryRun, false);
+      assert.equal(sent.message, SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1);
+      assert.equal(
+        calls[0]?.url,
+        "https://shelly-46-eu.shelly.cloud/device/relay/control"
+      );
+      assert.match(calls[0]?.body || "", /turn=off/);
+      assert.match(calls[0]?.body || "", /timer=5/);
+      assert.match(calls[0]?.body || "", /id=device-live/);
+      assert.doesNotMatch(sent.message, /dry-run/);
+      assert.doesNotMatch(sent.message, /live-secret/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      process.env.NODE_ENV = prevEnv;
+      if (prevMode === undefined) delete process.env.SHELLY_MODE;
+      else process.env.SHELLY_MODE = prevMode;
+      setShellyCloudFetchForTestV1(null);
+    }
+  });
+
+  it("turns Shelly Cloud errors into a Japanese reason", () => {
+    const auth = explainShellyCloudRelayResponseV1(
+      200,
+      JSON.stringify({
+        isok: false,
+        errors: { invalid_token: "bad auth_key=super-secret" },
+      })
+    );
+    assert.equal(auth.ok, false);
+    assert.match(auth.message, /認証キーが正しくありません/);
+    assert.doesNotMatch(auth.message, /super-secret/);
+    const missing = explainShellyCloudRelayResponseV1(
+      200,
+      JSON.stringify({
+        isok: false,
+        errors: { device_not_found: "Device not found" },
+      })
+    );
+    assert.match(missing.message, /デバイスIDが見つかりません/);
+  });
+
   it("keeps backup and shelly controls off the customer screen", () => {
     const customer = fs.readFileSync(
       path.join(publicDir, "security-customer-v1.html"),
@@ -240,6 +444,19 @@ describe("infra-care backup ssl shelly", () => {
     assert.doesNotMatch(customer, /sf-infra-care/);
     assert.match(staff, /ShellyでPoE電源を5秒再起動/);
     assert.match(staff, /id="sf-infra-care"/);
+    const tools = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/security-floor-pro-tools-v1.js"
+      ),
+      "utf8"
+    );
+    assert.match(tools, /dryRun:\s*false/);
+    assert.match(tools, /tisly_admin_token/);
+    assert.match(tools, /function sanitizeShellyServerUri/);
+    assert.match(tools, /Shelly連携がOFFのため送信しません/);
+    assert.match(tools, /5秒後に自動復帰します/);
+    assert.doesNotMatch(customer, /dryRun:\s*false/);
   });
 
   it("appends the infra-care knowledge seed without dropping it", async () => {

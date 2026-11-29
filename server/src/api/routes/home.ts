@@ -30,7 +30,10 @@ import {
   isLiveControlledSiteIdV1,
   viewerMayUseLiveHardwareV1,
 } from "../../shared/customer/review-sandbox-v1.js";
-import { customerTenantFromTokenV1 } from "../../auth/customer-auth.js";
+import {
+  customerTenantFromTokenV1,
+  resolveAnySession,
+} from "../../auth/customer-auth.js";
 import {
   registerHomeSiteV1,
   updateHomeSiteRegistryV1,
@@ -1156,11 +1159,25 @@ homeRouter.post("/hardware/soft-reboot", (req, res) => {
 /**
  * Shelly コールドリブート（5秒OFF→ON）
  * POST /api/home/v1/hardware/shelly-cold-reboot
+ * 画面の dryRun 指定は受け取らない。
+ * 連携ONで必須項目が揃えば実送信する。
  */
 homeRouter.post("/hardware/shelly-cold-reboot", async (req, res) => {
   const siteId = String(req.body?.siteId ?? "").trim();
   if (!siteId) {
     res.status(400).json({ ok: false, error: "siteId required" });
+    return;
+  }
+  /* お客様トークンでは電源を切らない。
+     社内トークンと従来の社内画面は通す。 */
+  const bearer = String(req.header("authorization") || "");
+  const token = bearer.startsWith("Bearer ") ? bearer.slice(7).trim() : "";
+  const session = token ? resolveAnySession(token) : null;
+  if (session && "scope" in session && session.scope === "customer") {
+    res.status(403).json({
+      ok: false,
+      error: "お客様画面からは電源再起動を送れません",
+    });
     return;
   }
   try {

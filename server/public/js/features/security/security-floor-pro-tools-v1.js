@@ -539,16 +539,48 @@ async function runSoftReboot() {
   toast(data.message || "ソフト再起動を要求しました");
 }
 
+const SHELLY_REBOOT_OK =
+  "✅ Shellyへ5秒再起動を送信しました（5秒後に自動復帰します）";
+
+/**
+ * サーバURI末尾の空白とカンマと
+ * スラッシュを保存前に外す。
+ */
+function sanitizeShellyServerUri(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/[\s,\/]+$/g, "")
+    .trim();
+}
+
+function staffShellyHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  try {
+    const token =
+      localStorage.getItem("tisly_admin_token") ||
+      sessionStorage.getItem("tisly_token") ||
+      "";
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    /* 保存領域が無いときは付けない */
+  }
+  return headers;
+}
+
 async function runShellyColdReboot() {
   const data = await fetchJson(`${HOME_API}/hardware/shelly-cold-reboot`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: staffShellyHeaders(),
     body: JSON.stringify({
       siteId: currentHomeSiteId,
       actor: "operator-pro",
+      dryRun: false,
     }),
   });
-  toast(data.message || "Shelly電源制御を実行しました");
+  if (data.ok === false) {
+    throw new Error(data.message || data.error || "Shellyへの送信に失敗しました");
+  }
+  toast(data.message || SHELLY_REBOOT_OK);
 }
 
 function formatFailsafeLastAt(iso) {
@@ -590,16 +622,35 @@ async function loadInfraCarePanel() {
   }
 }
 
-function paintShellyLinkGuide(linked) {
-  shellyLinkReady = !!linked;
+function shellyLinkFormState() {
+  const on = !!$("sf-shelly-link-enabled")?.checked;
+  const device = ($("sf-shelly-link-device")?.value || "").trim();
+  const server = sanitizeShellyServerUri($("sf-shelly-link-server")?.value || "");
+  const authTyped = ($("sf-shelly-link-auth")?.value || "").trim();
+  const mask = $("sf-shelly-link-auth-mask")?.textContent || "";
+  const authSaved = mask.includes("****");
+  const ready = on && !!device && !!server && (authSaved || !!authTyped);
+  return { on, ready };
+}
+
+function paintShellyLinkGuide() {
+  const state = shellyLinkFormState();
+  shellyLinkReady = state.ready;
   const guide = $("sf-shelly-link-guide");
   const button = $("sf-shelly-link-reboot");
   if (guide) {
-    guide.textContent = linked
-      ? "連携中。確認のあと、PoE電源を5秒切ります。"
-      : "Shelly未連携。デバイスIDとサーバURIを保存してください。";
+    if (!state.on) {
+      guide.textContent =
+        "Shelly連携がOFFです。ONと必須項目を保存すると送信できます。";
+    } else if (!state.ready) {
+      guide.textContent =
+        "デバイスID、サーバURI、認証キーを保存してください。";
+    } else {
+      guide.textContent =
+        "連携中。保存済みの設定で、PoE電源を5秒切ります。";
+    }
   }
-  if (button) button.disabled = !linked;
+  if (button) button.disabled = !state.ready;
 }
 
 async function loadShellyLinkPanel() {
@@ -630,15 +681,18 @@ async function loadShellyLinkPanel() {
       ? `登録済み: ${f.shellyAuthKeyDisplay}`
       : "認証キー未設定（環境変数でも可）";
   }
-  paintShellyLinkGuide(!!f.shellyLinked);
+  paintShellyLinkGuide();
 }
 
 async function saveShellyLinkPanel() {
+  const serverInput = $("sf-shelly-link-server");
+  const serverUri = sanitizeShellyServerUri(serverInput?.value || "");
+  if (serverInput) serverInput.value = serverUri;
   const body = {
     siteId: currentHomeSiteId,
     shellyEnabled: !!$("sf-shelly-link-enabled")?.checked,
     shellyDeviceId: $("sf-shelly-link-device")?.value || "",
-    shellyServerUri: $("sf-shelly-link-server")?.value || "",
+    shellyServerUri: serverUri,
     shellyChannel: Number($("sf-shelly-link-channel")?.value) || 0,
     actor: "operator-pro",
   };
@@ -654,8 +708,14 @@ async function saveShellyLinkPanel() {
 }
 
 async function runShellyLinkReboot() {
-  if (!shellyLinkReady) {
-    toast("Shelly未連携");
+  paintShellyLinkGuide();
+  const state = shellyLinkFormState();
+  if (!state.on) {
+    toast("Shelly連携がOFFのため送信しません");
+    return;
+  }
+  if (!state.ready) {
+    toast("デバイスID、サーバURI、認証キーを保存してください。");
     return;
   }
   const label = selectedSiteLabel(currentSecuritySiteId);
@@ -858,6 +918,7 @@ function bindProToolsUi() {
     const on = !!$("sf-shelly-link-enabled")?.checked;
     const lab = $("sf-shelly-link-enabled-label");
     if (lab) lab.textContent = on ? "ON" : "OFF";
+    paintShellyLinkGuide();
   });
 
   $("sf-shelly-link-save")?.addEventListener("click", async () => {
