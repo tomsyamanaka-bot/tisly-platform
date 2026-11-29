@@ -4,7 +4,6 @@
  * お客様画面には出さない。
  */
 
-import { TISLY_HEARTBEAT_OFFLINE_MS_V1 } from "./home-heartbeat-standard-v1.js";
 import {
   OPS_CABINET_CAUTION_C_V1,
   OPS_CABINET_DANGER_C_V1,
@@ -24,6 +23,9 @@ import {
 } from "../firmware/tisly-rp2350-ota-v1.js";
 import {
   siteLifecycleOfV1,
+  unitFeedsSiteSignalV1,
+  unitPresenceV1,
+  watchedHeartbeatSlotsV1,
   type SiteLifecycleStatusV1,
   type UnitPresenceV1,
 } from "./site-lifecycle-v1.js";
@@ -192,99 +194,130 @@ export function sortSiteSignalsV1<
   });
 }
 
-function offlineOf(
-  ats: Array<string | null>,
-  nowMs: number
-): { offline: boolean; ageMs: number | null; latest: string | null } {
-  let latest: string | null = null;
-  let latestMs = 0;
-  let missing = false;
-  let worst: number | null = null;
-  if (!ats.length) return { offline: false, ageMs: null, latest: null };
-  for (const iso of ats) {
-    if (!iso) {
-      missing = true;
-      continue;
-    }
-    const at = Date.parse(iso);
-    if (!Number.isFinite(at)) {
-      missing = true;
-      continue;
-    }
-    if (!latest || at >= latestMs) {
-      latest = iso;
-      latestMs = at;
-    }
-    const age = nowMs - at;
-    if (age >= TISLY_HEARTBEAT_OFFLINE_MS_V1) {
-      worst = worst == null ? age : Math.max(worst, age);
-    }
-  }
-  if (worst != null) return { offline: true, ageMs: worst, latest };
-  if (missing) return { offline: true, ageMs: null, latest };
-  return { offline: false, ageMs: null, latest };
+interface SignalPulseSlotV1 {
+  id: string;
+  presence: UnitPresenceV1 | "unknown";
+  at: string | null;
+  tempC: number | null;
 }
 
-function heartbeatOf(siteId: string): {
-  ats: Array<string | null>;
-  tempC: number | null;
-} {
+/**
+ * 詳細画面と同じ最終心拍を、ユニットごとに並べる。
+ * 温度は設置済みの実測だけを物件の代表値にする。
+ */
+function heartbeatSlotsOf(siteId: string): SignalPulseSlotV1[] {
   if (siteId === "HOME-JP-ITABASHI-LIVE") {
     const row = readItabashiHeartbeatV1();
-    return { ats: [row.lastHeartbeatAt], tempC: row.boardTempC };
+    return [
+      {
+        id: "main",
+        presence: unitPresenceV1(siteId, "main"),
+        at: row.lastHeartbeatAt,
+        tempC: row.boardTempC,
+      },
+    ];
   }
   if (siteId === "HOME-JP-TOYOSHIMA") {
-    const life = siteLifecycleOfV1(siteId);
-    const presence = new Map(
-      (life?.units ?? []).map((unit) => [unit.id, unit.presence])
-    );
     const rows = listToyoshimaHeartbeatAtsV1();
-    const paired = [
-      { id: "main", row: rows[0] },
-      { id: "detached", row: rows[1] },
-    ].filter((item) => {
-      const state = presence.get(item.id) as UnitPresenceV1 | undefined;
-      return state !== "planned" && item.row;
-    });
-    const temps = paired
-      .map((item) => item.row?.tempC)
-      .filter((n): n is number => n != null);
-    return {
-      ats: paired.map((item) => item.row?.at ?? null),
-      tempC: temps.length ? Math.max(...temps) : null,
-    };
+    return [
+      {
+        id: "main",
+        presence: unitPresenceV1(siteId, "main"),
+        at: rows[0]?.at ?? null,
+        tempC: rows[0]?.tempC ?? null,
+      },
+      {
+        id: "detached",
+        presence: unitPresenceV1(siteId, "detached"),
+        at: rows[1]?.at ?? null,
+        tempC: rows[1]?.tempC ?? null,
+      },
+    ];
   }
   if (siteId === "HOME-JP-RYUGASAKI") {
     const row = buildRyugasakiStatusV1();
-    return { ats: [row.lastHeartbeatAt], tempC: row.boardTempC };
+    return [
+      {
+        id: "main",
+        presence: unitPresenceV1(siteId, "main"),
+        at: row.lastHeartbeatAt,
+        tempC: row.boardTempC,
+      },
+    ];
   }
   if (siteId === "HOME-JP-KEEPRISING") {
     const row = buildKeepRisingStatusV1();
-    return { ats: [row.lastHeartbeatAt], tempC: row.boardTempC };
+    return [
+      {
+        id: "main",
+        presence: unitPresenceV1(siteId, "main"),
+        at: row.lastHeartbeatAt,
+        tempC: row.boardTempC,
+      },
+    ];
   }
-  return { ats: [null], tempC: null };
+  return [
+    {
+      id: "main",
+      presence: "unknown",
+      at: null,
+      tempC: null,
+    },
+  ];
 }
 
-function firmwareOf(otaKey: TislyOtaSiteKeyV1 | null): {
+function watchedTempC(slots: SignalPulseSlotV1[]): number | null {
+  const temps = slots
+    .filter((slot) =>
+      unitFeedsSiteSignalV1({
+        id: slot.id,
+        presence: slot.presence,
+      })
+    )
+    .map((slot) => slot.tempC)
+    .filter((n): n is number => n != null);
+  if (!temps.length) return null;
+  return Math.max(...temps);
+}
+
+type FirmwareBoardV1 = {
   runningVersion: string | null;
   latestVersion: string | null;
   versionsMatch: boolean | null;
-} {
-  if (!otaKey) {
-    return {
-      runningVersion: null,
-      latestVersion: null,
-      versionsMatch: null,
-    };
-  }
+};
+
+/** テストだけ配信版の差分を固定する。未設定なら本番の読取。 */
+let firmwareOverrideForTest: FirmwareBoardV1 | undefined;
+
+export function setSiteSignalFirmwareForTestV1(
+  row: FirmwareBoardV1 | null
+): void {
+  firmwareOverrideForTest = row ?? {
+    runningVersion: null,
+    latestVersion: null,
+    versionsMatch: null,
+  };
+}
+
+export function clearSiteSignalFirmwareForTestV1(): void {
+  firmwareOverrideForTest = undefined;
+}
+
+function emptyFirmware(): FirmwareBoardV1 {
+  return {
+    runningVersion: null,
+    latestVersion: null,
+    versionsMatch: null,
+  };
+}
+
+function firmwareOf(otaKey: TislyOtaSiteKeyV1 | null): FirmwareBoardV1 {
+  if (firmwareOverrideForTest) return firmwareOverrideForTest;
+  if (!otaKey) return emptyFirmware();
   try {
     return readTislyFirmwareBoardV1(otaKey);
   } catch {
-    return {
-      runningVersion: null,
-      latestVersion: null,
-      versionsMatch: null,
-    };
+    return emptyFirmware();
   }
 }
 
@@ -300,21 +333,29 @@ export function buildSiteSignalBoardV1(nowMs: number = Date.now()): {
     const life = siteLifecycleOfV1(group.key);
     if (!life || life.lifecycleStatus === "deleted") continue;
     const meta = SITE_META[group.key];
-    let pulse = { ats: [null] as Array<string | null>, tempC: null as number | null };
+    let slots: SignalPulseSlotV1[] = [
+      {
+        id: "main",
+        presence: "unknown",
+        at: null,
+        tempC: null,
+      },
+    ];
     try {
-      pulse = heartbeatOf(group.key);
+      slots = heartbeatSlotsOf(group.key);
     } catch {
-      pulse = { ats: [null], tempC: null };
+      slots = [
+        {
+          id: "main",
+          presence: "unknown",
+          at: null,
+          tempC: null,
+        },
+      ];
     }
-    if (group.key !== "HOME-JP-TOYOSHIMA") {
-      const main = life.units.find((unit) => unit.id === "main");
-      if (main?.presence === "planned") {
-        pulse = { ats: [], tempC: pulse.tempC };
-      }
-    }
-    const link = offlineOf(pulse.ats, nowMs);
+    const link = watchedHeartbeatSlotsV1(slots, nowMs);
     const cabinet = cabinetViewV1(group.key).tempC;
-    const temp = cabinet ?? pulse.tempC;
+    const temp = cabinet ?? watchedTempC(slots);
     const health = deviceHealthViewV1(group.key, nowMs);
     const remain = maintenanceRemainingMinV1(group.key, nowMs);
     const fw = firmwareOf(meta?.otaKey ?? null);

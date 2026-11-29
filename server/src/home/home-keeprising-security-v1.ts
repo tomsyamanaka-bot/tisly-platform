@@ -165,6 +165,15 @@ function pushLog(message: string): void {
   runtime.logs.length = 40;
 }
 
+/** テスト用。信号機が詳細と同じ最終心拍を読めるようにする。 */
+export function setKeepRisingHeartbeatAtForTestV1(
+  at: string | null,
+  boardTempC: number | null = null
+): void {
+  runtime.lastHeartbeatAt = at;
+  runtime.boardTempC = boardTempC;
+}
+
 export function resetKeepRisingSecurityStateForTestV1(): void {
   runtime.inputs = { 1: false, 2: false, 3: false, 4: false };
   runtime.queue = [];

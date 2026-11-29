@@ -6,6 +6,7 @@
 
 import fs from "fs";
 import path from "path";
+import { TISLY_HEARTBEAT_UI_ONLINE_MS_V1 } from "./home-heartbeat-standard-v1.js";
 
 export type SiteLifecycleStatusV1 =
   | "active"
@@ -13,7 +14,12 @@ export type SiteLifecycleStatusV1 =
   | "archived"
   | "deleted";
 
-export type UnitPresenceV1 = "active" | "planned";
+/** 設置済み以外は監視しない。disabled と uninstalled も未設置。 */
+export type UnitPresenceV1 =
+  | "active"
+  | "planned"
+  | "disabled"
+  | "uninstalled";
 export type UnitRoleV1 = "parent" | "child";
 export type UnitKindV1 = "rp2350" | "modbus";
 
@@ -35,9 +41,18 @@ export interface SiteLifecycleV1 {
   units: SiteUnitV1[];
 }
 
+interface StoredUnitV1 {
+  id?: string;
+  name?: string;
+  role?: string;
+  kind?: string;
+  modbusId?: string | null;
+  presence?: string;
+}
+
 interface StoredSiteV1 {
   lifecycleStatus?: SiteLifecycleStatusV1;
-  units?: SiteUnitV1[];
+  units?: StoredUnitV1[];
 }
 
 interface StoredFileV1 {
@@ -171,6 +186,19 @@ export function resetSiteLifecycleForTestV1(): void {
   useSiteLifecycleMemoryForTestV1();
 }
 
+/**
+ * テスト用に保存済みの形を載せる。
+ * 省略した初期ユニットは既定の未設置へ戻す。
+ */
+export function useSiteLifecycleSnapshotForTestV1(
+  sites: Record<string, StoredSiteV1>
+): void {
+  memoryMode = true;
+  memoryFile = {
+    sites: clone(sites),
+  };
+}
+
 function canonicalSiteId(siteId: string): string {
   const raw = String(siteId || "").trim();
   const upper = raw.toUpperCase();
@@ -187,16 +215,113 @@ function canonicalSiteId(siteId: string): string {
   return raw;
 }
 
+function normalizePresence(
+  raw: unknown,
+  fallback: UnitPresenceV1
+): UnitPresenceV1 {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (value === "active") return "active";
+  if (value === "planned") return "planned";
+  if (value === "disabled") return "disabled";
+  if (value === "uninstalled") return "uninstalled";
+  return fallback;
+}
+
+function asUnit(
+  raw: StoredUnitV1,
+  fallback?: SiteUnitV1
+): SiteUnitV1 | null {
+  const id = String(raw.id || fallback?.id || "").trim();
+  if (!id) return null;
+  const name = String(raw.name || fallback?.name || id)
+    .trim()
+    .slice(0, 40);
+  const role =
+    raw.role === "parent" || raw.role === "child"
+      ? raw.role
+      : fallback?.role || "child";
+  const kind =
+    raw.kind === "modbus" || raw.kind === "rp2350"
+      ? raw.kind
+      : fallback?.kind || "rp2350";
+  const bus =
+    raw.modbusId === undefined
+      ? fallback?.modbusId ?? null
+      : String(raw.modbusId || "").trim() || null;
+  return {
+    id,
+    name: name || id,
+    role,
+    kind,
+    modbusId: bus,
+    presence: normalizePresence(
+      raw.presence,
+      fallback?.presence || "planned"
+    ),
+  };
+}
+
+/**
+ * 保存分は id で上書きし、ファイルに無い初期ユニットは残す。
+ * はなれの未設置が再起動で消えて監視対象に戻らないようにする。
+ */
 function overlay(base: SiteLifecycleV1, stored?: StoredSiteV1): SiteLifecycleV1 {
   const next = clone(base);
   if (!stored) return next;
-  if (stored.lifecycleStatus) {
+  if (
+    stored.lifecycleStatus === "active" ||
+    stored.lifecycleStatus === "demo" ||
+    stored.lifecycleStatus === "archived" ||
+    stored.lifecycleStatus === "deleted"
+  ) {
     next.lifecycleStatus = stored.lifecycleStatus;
   }
-  if (Array.isArray(stored.units) && stored.units.length) {
-    next.units = clone(stored.units);
+  if (!Array.isArray(stored.units) || !stored.units.length) {
+    return next;
   }
+  const pending = stored.units.filter(
+    (unit) => unit && typeof unit === "object"
+  );
+  const merged: SiteUnitV1[] = [];
+  for (const unit of next.units) {
+    const index = pending.findIndex((row) => row.id === unit.id);
+    if (index < 0) {
+      merged.push(unit);
+      continue;
+    }
+    const saved = pending[index];
+    pending.splice(index, 1);
+    const row = asUnit(saved, unit);
+    merged.push(row || unit);
+  }
+  for (const extra of pending) {
+    const row = asUnit(extra);
+    if (row) merged.push(row);
+  }
+  next.units = merged;
   return next;
+}
+
+/**
+ * 信号機が見るユニットか。
+ * active だけを見る。未設置・無効・不明な子機は外す。
+ * 記録が無い親機だけは、従来どおり監視を続ける。
+ */
+export function unitFeedsSiteSignalV1(input: {
+  id?: string;
+  presence: string | undefined;
+}): boolean {
+  const presence = String(input.presence || "");
+  if (presence === "active") return true;
+  if (
+    presence === "planned" ||
+    presence === "disabled" ||
+    presence === "uninstalled"
+  ) {
+    return false;
+  }
+  if (input.id && input.id !== "main") return false;
+  return true;
 }
 
 export function siteLifecycleOfV1(siteId: string): SiteLifecycleV1 | null {
@@ -262,32 +387,46 @@ export function unitAllowsLiveWatchV1(
   return presence === "active";
 }
 
+/**
+ * 詳細画面と同じく、設置済みの最新心拍で物件を判定する。
+ * 一度でも受信があれば経過を返し、未受信は一度も無いときだけ。
+ */
 export function watchedHeartbeatSlotsV1(
-  slots: Array<{ presence: UnitPresenceV1 | "unknown"; at: string | null }>,
+  slots: Array<{
+    id?: string;
+    presence: UnitPresenceV1 | "unknown" | string;
+    at: string | null;
+  }>,
   nowMs: number
-): { offline: boolean; ageMs: number | null } {
-  const watched = slots.filter((slot) => slot.presence !== "planned");
-  if (!watched.length) return { offline: false, ageMs: null };
-  let missing = false;
-  let worst: number | null = null;
+): { offline: boolean; ageMs: number | null; latest: string | null } {
+  const watched = slots.filter((slot) =>
+    unitFeedsSiteSignalV1({
+      id: slot.id,
+      presence: slot.presence,
+    })
+  );
+  if (!watched.length) {
+    return { offline: false, ageMs: null, latest: null };
+  }
+  let latest: string | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
   for (const slot of watched) {
-    if (!slot.at) {
-      missing = true;
-      continue;
-    }
+    if (!slot.at) continue;
     const at = Date.parse(slot.at);
-    if (!Number.isFinite(at)) {
-      missing = true;
-      continue;
-    }
-    const age = nowMs - at;
-    if (age >= 330_000) {
-      worst = worst == null ? age : Math.max(worst, age);
+    if (!Number.isFinite(at)) continue;
+    if (at >= latestMs) {
+      latest = slot.at;
+      latestMs = at;
     }
   }
-  if (worst != null) return { offline: true, ageMs: worst };
-  if (missing) return { offline: true, ageMs: null };
-  return { offline: false, ageMs: null };
+  if (!latest) {
+    return { offline: true, ageMs: null, latest: null };
+  }
+  const age = Math.max(0, nowMs - latestMs);
+  if (age >= TISLY_HEARTBEAT_UI_ONLINE_MS_V1) {
+    return { offline: true, ageMs: age, latest };
+  }
+  return { offline: false, ageMs: null, latest };
 }
 
 function writeSite(next: SiteLifecycleV1): SiteLifecycleV1 {
@@ -385,7 +524,12 @@ export function setUnitPresenceV1(
   if (!row || !unit || row.lifecycleStatus === "deleted") {
     return { ok: false, message: "ユニットが見つかりません" };
   }
-  if (presence !== "active" && presence !== "planned") {
+  if (
+    presence !== "active" &&
+    presence !== "planned" &&
+    presence !== "disabled" &&
+    presence !== "uninstalled"
+  ) {
     return { ok: false, message: "状態を選べません" };
   }
   unit.presence = presence;

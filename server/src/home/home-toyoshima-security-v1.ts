@@ -2644,12 +2644,46 @@ export function buildToyoshimaStatusSsotV1(
  * Security Floor SOC 向けの豊島邸ハートビート SSOT。
  * remote-test の別系統スナップショットと二重化しない。
  */
-/** 母屋とはなれの最終心拍。状態は書き換えない。 */
+/** テスト中は SQLite の古い心拍で上書きしない。 */
+let heartbeatReadsMemoryOnly = false;
+
+function newerHeartbeatSlotV1(
+  memoryAt: string | null,
+  memoryTemp: number | null,
+  savedAt: string | null,
+  savedTemp: number | null
+): { at: string | null; tempC: number | null } {
+  const memoryMs = memoryAt ? Date.parse(memoryAt) : Number.NaN;
+  const savedMs = savedAt ? Date.parse(savedAt) : Number.NaN;
+  const memoryOk = Number.isFinite(memoryMs);
+  const savedOk = Number.isFinite(savedMs);
+  if (savedOk && (!memoryOk || savedMs > memoryMs)) {
+    return {
+      at: savedAt,
+      tempC: savedTemp ?? memoryTemp,
+    };
+  }
+  if (memoryOk) {
+    return {
+      at: memoryAt,
+      tempC: memoryTemp ?? savedTemp,
+    };
+  }
+  return {
+    at: null,
+    tempC: memoryTemp ?? savedTemp,
+  };
+}
+
+/**
+ * 母屋とはなれの最終心拍。状態は書き換えない。
+ * プロセスメモリと保存済みのうち、新しい受信を詳細と同じ源にする。
+ */
 export function listToyoshimaHeartbeatAtsV1(): Array<{
   at: string | null;
   tempC: number | null;
 }> {
-  return [
+  const memory = [
     {
       at: runtime.deviceComm.main.lastHeartbeatAt,
       tempC: runtime.deviceComm.main.boardTempC,
@@ -2658,6 +2692,27 @@ export function listToyoshimaHeartbeatAtsV1(): Array<{
       at: runtime.deviceComm.detached.lastHeartbeatAt,
       tempC: runtime.deviceComm.detached.boardTempC,
     },
+  ];
+  if (heartbeatReadsMemoryOnly || process.env.NODE_ENV === "test") {
+    return memory;
+  }
+  const saved = loadToyoshimaHeartbeatStoreV1(
+    HOME_JP_TOYOSHIMA_SITE_ID_V1
+  );
+  if (!saved) return memory;
+  return [
+    newerHeartbeatSlotV1(
+      memory[0].at,
+      memory[0].tempC,
+      saved.main.lastHeartbeatAt,
+      saved.main.boardTempC
+    ),
+    newerHeartbeatSlotV1(
+      memory[1].at,
+      memory[1].tempC,
+      saved.detached.lastHeartbeatAt,
+      saved.detached.boardTempC
+    ),
   ];
 }
 
@@ -3027,12 +3082,14 @@ export function setToyoshimaHeartbeatAtForTestV1(
   building: ToyoshimaBuildingIdV1,
   at: string
 ): void {
+  heartbeatReadsMemoryOnly = true;
   runtime.deviceComm[building].lastHeartbeatAt = at;
   runtime.deviceComm[building].lastCommAt = at;
 }
 
 /** テスト用：状態リセット */
 export function resetToyoshimaSecurityStateForTestV1(): void {
+  heartbeatReadsMemoryOnly = true;
   runtime.main = defaultMainBuilding();
   runtime.detached = defaultDetachedBuilding();
   runtime.timeline = [];

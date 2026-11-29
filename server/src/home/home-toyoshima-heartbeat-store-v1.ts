@@ -67,24 +67,40 @@ function parseBoardTempC(raw: unknown): number | null {
   return Math.round(temp * 10) / 10;
 }
 
+/** 保存キーの揺れを、詳細画面と同じ時刻文字列へ揃える。 */
+function textStamp(
+  row: Record<string, unknown>,
+  keys: string[]
+): string | null {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
+}
+
 function parseDeviceRow(
   raw: unknown
 ): ToyoshimaHeartbeatDeviceRowV1 {
   const base = emptyDeviceRow();
   if (!raw || typeof raw !== "object") return base;
   const o = raw as Record<string, unknown>;
-  const hb =
-    typeof o.lastHeartbeatAt === "string" && o.lastHeartbeatAt
-      ? o.lastHeartbeatAt
-      : null;
-  const comm =
-    typeof o.lastCommAt === "string" && o.lastCommAt
-      ? o.lastCommAt
-      : null;
+  const hb = textStamp(o, [
+    "lastHeartbeatAt",
+    "last_heartbeat_at",
+    "lastHeartbeat",
+  ]);
+  const comm = textStamp(o, [
+    "lastCommAt",
+    "last_comm_at",
+    "lastComm",
+  ]);
   return {
     lastHeartbeatAt: hb,
     lastCommAt: comm,
-    boardTempC: parseBoardTempC(o.boardTempC),
+    boardTempC: parseBoardTempC(
+      o.boardTempC ?? o.board_temp ?? o.boardTemp
+    ),
   };
 }
 

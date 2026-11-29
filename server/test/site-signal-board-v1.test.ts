@@ -1,10 +1,27 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import {
+  buildSiteSignalBoardV1,
   classifySiteSignalV1,
+  clearSiteSignalFirmwareForTestV1,
+  setSiteSignalFirmwareForTestV1,
   sortSiteSignalsV1,
   type SiteSignalFactsV1,
 } from "../src/home/site-signal-board-v1.js";
+import { resetDeviceHealthForTestV1 } from "../src/home/home-device-health-v1.js";
+import {
+  setKeepRisingHeartbeatAtForTestV1,
+  resetKeepRisingSecurityStateForTestV1,
+} from "../src/home/home-keeprising-security-v1.js";
+import { resetOpsSafetyForTestV1 } from "../src/home/home-ops-safety-v1.js";
+import {
+  resetToyoshimaSecurityStateForTestV1,
+  setToyoshimaHeartbeatAtForTestV1,
+} from "../src/home/home-toyoshima-security-v1.js";
+import {
+  resetSiteLifecycleForTestV1,
+  useSiteLifecycleSnapshotForTestV1,
+} from "../src/home/site-lifecycle-v1.js";
 
 function facts(extra: Partial<SiteSignalFactsV1> = {}): SiteSignalFactsV1 {
   return {
@@ -69,5 +86,72 @@ describe("site signal board", () => {
     const row = classifySiteSignalV1(facts());
     assert.equal(row.healthLevel, "ok");
     assert.equal(row.statusLabel, "オンライン");
+  });
+
+  it("says 未受信 only when nothing has ever arrived", () => {
+    const stale = classifySiteSignalV1(
+      facts({ offline: true, offlineAgeMs: 12 * 60_000 })
+    );
+    assert.equal(stale.statusLabel, "🔴 オフライン 12分");
+    const none = classifySiteSignalV1(
+      facts({ offline: true, offlineAgeMs: null })
+    );
+    assert.equal(none.statusLabel, "🔴 オフライン 未受信");
+  });
+});
+
+describe("sites summary matches the detail heartbeat", () => {
+  after(() => {
+    clearSiteSignalFirmwareForTestV1();
+    resetSiteLifecycleForTestV1();
+    resetToyoshimaSecurityStateForTestV1();
+    resetKeepRisingSecurityStateForTestV1();
+    resetOpsSafetyForTestV1();
+    resetDeviceHealthForTestV1();
+  });
+
+  it("keeps Toyoshima and Keep Rising online within five minutes", () => {
+    resetSiteLifecycleForTestV1();
+    resetOpsSafetyForTestV1();
+    resetDeviceHealthForTestV1();
+    resetToyoshimaSecurityStateForTestV1();
+    resetKeepRisingSecurityStateForTestV1();
+    setSiteSignalFirmwareForTestV1({
+      runningVersion: null,
+      latestVersion: null,
+      versionsMatch: null,
+    });
+    const now = Date.now();
+    const fresh = new Date(now - 60_000).toISOString();
+    useSiteLifecycleSnapshotForTestV1({
+      "HOME-JP-TOYOSHIMA": {
+        lifecycleStatus: "active",
+        units: [
+          {
+            id: "main",
+            name: "母屋",
+            role: "parent",
+            kind: "rp2350",
+            modbusId: null,
+            presence: "active",
+          },
+        ],
+      },
+    });
+    setToyoshimaHeartbeatAtForTestV1("main", fresh);
+    setKeepRisingHeartbeatAtForTestV1(fresh, 25.4);
+    const board = buildSiteSignalBoardV1(now);
+    const toyoshima = board.sites.find(
+      (row) => row.siteId === "HOME-JP-TOYOSHIMA"
+    );
+    const rising = board.sites.find(
+      (row) => row.siteId === "HOME-JP-KEEPRISING"
+    );
+    assert.equal(toyoshima?.healthLevel, "ok");
+    assert.equal(toyoshima?.statusLabel, "オンライン");
+    assert.equal(toyoshima?.lastHeartbeatAt, fresh);
+    assert.equal(rising?.healthLevel, "ok");
+    assert.equal(rising?.statusLabel, "オンライン");
+    assert.equal(rising?.lastHeartbeatAt, fresh);
   });
 });

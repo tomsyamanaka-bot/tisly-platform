@@ -12,6 +12,7 @@ import {
   siteAllowsLiveWatchV1,
   siteLifecycleOfV1,
   unitAllowsLiveWatchV1,
+  useSiteLifecycleSnapshotForTestV1,
   watchedHeartbeatSlotsV1,
 } from "../src/home/site-lifecycle-v1.js";
 
@@ -106,5 +107,102 @@ describe("site lifecycle", () => {
     assert.equal(demo.site?.lifecycleStatus, "demo");
     const removedDemo = deleteSiteLifecycleV1("HOME-JP-RYUGASAKI", "削除");
     assert.equal(removedDemo.ok, true);
+  });
+
+  it("keeps an omitted annex uninstalled after reload", () => {
+    useSiteLifecycleSnapshotForTestV1({
+      "HOME-JP-TOYOSHIMA": {
+        lifecycleStatus: "active",
+        units: [
+          {
+            id: "main",
+            name: "母屋",
+            role: "parent",
+            kind: "rp2350",
+            modbusId: null,
+            presence: "active",
+          },
+        ],
+      },
+    });
+    const annex = siteLifecycleOfV1("HOME-JP-TOYOSHIMA")?.units.find(
+      (unit) => unit.id === "detached"
+    );
+    assert.equal(annex?.presence, "planned");
+    assert.equal(unitAllowsLiveWatchV1("HOME-JP-TOYOSHIMA", "detached"), false);
+  });
+
+  it("keeps disabled and uninstalled units out of the site heartbeat", () => {
+    const now = Date.now();
+    const fresh = new Date(now - 60_000).toISOString();
+    const link = watchedHeartbeatSlotsV1(
+      [
+        { id: "main", presence: "active", at: fresh },
+        { id: "detached", presence: "disabled", at: null },
+        { id: "shed", presence: "uninstalled", at: null },
+      ],
+      now
+    );
+    assert.equal(link.offline, false);
+    assert.equal(link.latest, fresh);
+
+    useSiteLifecycleSnapshotForTestV1({
+      "HOME-JP-TOYOSHIMA": {
+        lifecycleStatus: "active",
+        units: [
+          {
+            id: "main",
+            name: "母屋",
+            role: "parent",
+            kind: "rp2350",
+            modbusId: null,
+            presence: "active",
+          },
+          {
+            id: "detached",
+            name: "はなれ",
+            role: "child",
+            kind: "rp2350",
+            modbusId: "1",
+            presence: "uninstalled",
+          },
+        ],
+      },
+    });
+    assert.equal(
+      siteLifecycleOfV1("HOME-JP-TOYOSHIMA")?.units.find(
+        (unit) => unit.id === "detached"
+      )?.presence,
+      "uninstalled"
+    );
+  });
+
+  it("uses the newest installed heartbeat and keeps its age", () => {
+    const now = Date.now();
+    const fresh = new Date(now - 60_000).toISOString();
+    const stale = new Date(now - 12 * 60_000).toISOString();
+    const online = watchedHeartbeatSlotsV1(
+      [
+        { id: "main", presence: "active", at: fresh },
+        { id: "detached", presence: "active", at: null },
+      ],
+      now
+    );
+    assert.equal(online.offline, false);
+    assert.equal(online.latest, fresh);
+    const lost = watchedHeartbeatSlotsV1(
+      [{ id: "main", presence: "active", at: stale }],
+      now
+    );
+    assert.equal(lost.offline, true);
+    assert.equal(lost.ageMs, 12 * 60_000);
+    assert.equal(lost.latest, stale);
+    const none = watchedHeartbeatSlotsV1(
+      [{ id: "main", presence: "active", at: null }],
+      now
+    );
+    assert.equal(none.offline, true);
+    assert.equal(none.ageMs, null);
+    assert.equal(none.latest, null);
   });
 });
