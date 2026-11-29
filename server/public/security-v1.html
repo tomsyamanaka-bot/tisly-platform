@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/css/features/security/tenant-setting-summary-v1.css?v=2573" />
   <link rel="stylesheet" href="/css/features/security/toyoshima-security-v1.css?v=2588" />
   <link rel="stylesheet" href="/css/features/security/keeprising-customer-settings-v1.css?v=2607" />
-  <link rel="stylesheet" href="/css/features/security/customer-handover-sheet-v1.css?v=2615" />
+  <link rel="stylesheet" href="/css/features/security/customer-handover-sheet-v1.css?v=2616" />
 </head>
 <body class="sf-body sf-soc" data-hqs-skip="1">
   <header class="sf-soc-header">
@@ -175,73 +175,6 @@
       </div>
     </div>
   </div>
-
-  <section class="cls-card" id="cls-card" aria-label="顧客ログイン管理と引き渡しシート">
-    <div class="cls-tools cls-noprint">
-      <h2>👤 顧客ログイン管理 ＆ 引き渡しシート</h2>
-      <p class="cls-lead" id="cls-site">対象: —</p>
-      <p class="cls-note">社内画面だけです。お客様の画面には出しません。入口は https://tisly.jp/customer 固定です。</p>
-      <p class="cls-status" id="cls-status" role="status"></p>
-      <div class="cls-issued" id="cls-issued" hidden></div>
-      <ul class="cls-accounts" id="cls-accounts"></ul>
-      <form class="cls-family" id="cls-family">
-        <h3>➕ 家族アカウントを追加</h3>
-        <label>ログインID
-          <input id="cls-family-id" name="username" autocomplete="off" maxlength="32" placeholder="family01" required />
-        </label>
-        <label>メモ名
-          <input id="cls-family-name" name="displayName" maxlength="40" placeholder="奥様スマホ" />
-        </label>
-        <button type="submit" class="cls-btn">追加して初期パスワードを発行</button>
-      </form>
-      <div class="cls-actions">
-        <button type="button" class="cls-btn" id="cls-print">🖨 引き渡しシートを印刷 / PDF</button>
-        <button type="button" class="cls-btn cls-btn-green" id="cls-copy">📋 LINE/メール送信用テキストをコピー</button>
-      </div>
-    </div>
-    <article class="cls-sheet" id="cls-sheet" aria-label="引き渡しシート">
-      <header class="cls-sheet-head">
-        <img src="/tisly-shield-logo-128.png?v=2508" width="56" height="56" alt="TiSLY" />
-        <div>
-          <p class="cls-kicker">TiSLY</p>
-          <h2>ご利用開始・ログインのご案内</h2>
-        </div>
-      </header>
-      <table class="cls-facts">
-        <tbody>
-          <tr><th>物件名</th><td id="cls-sheet-site">—</td></tr>
-          <tr><th>顧客コード</th><td id="cls-sheet-code">—</td></tr>
-          <tr><th>ログインID</th><td id="cls-sheet-user">—</td></tr>
-          <tr><th>メモ</th><td id="cls-sheet-memo">—</td></tr>
-          <tr><th>パスワード</th><td id="cls-sheet-pw">設定済み（再発行すると表示されます）</td></tr>
-          <tr><th>ログインURL</th><td class="cls-url" id="cls-sheet-url">https://tisly.jp/customer</td></tr>
-        </tbody>
-      </table>
-      <div class="cls-qr" id="cls-qr"></div>
-      <div class="cls-steps">
-        <section class="cls-step">
-          <h3>iPhone（Safari）</h3>
-          <ol>
-            <li>上のURLを Safari で開く</li>
-            <li>共有ボタンから「ホーム画面に追加」</li>
-            <li>アプリを開き「通知を許可」を押す</li>
-          </ol>
-        </section>
-        <section class="cls-step">
-          <h3>Android（Chrome）</h3>
-          <ol>
-            <li>上のURLを Chrome で開く</li>
-            <li>メニューから「ホーム画面に追加」</li>
-            <li>アプリを開き「通知を許可」を押す</li>
-          </ol>
-        </section>
-      </div>
-      <footer class="cls-support">
-        <strong>サポート窓口</strong>
-        <p>株式会社 TOMS<br />ご不明な点は、工事を担当した TOMS へご連絡ください。</p>
-      </footer>
-    </article>
-  </section>
 
   <section class="sf-card sf-ops-safety" id="sf-ops-safety" aria-label="点検中モード">
     <p class="sf-card-label">🛠️ 点検中モード（メンテナンス一時停止）</p>
@@ -676,6 +609,19 @@
           <p class="sf-pro-hint" id="sf-infra-ssl">SSL証明書残り日数: —</p>
         </details>
 
+        <section class="cls-launch" id="cls-launch" aria-label="顧客ログイン管理">
+          <button
+            type="button"
+            class="cls-launch-btn"
+            id="cls-open"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="cls-modal"
+          >
+            👤 顧客ログイン管理・引き渡しシート（<span id="cls-count">—</span>件）
+          </button>
+        </section>
+
         <details class="sf-pro-details" open id="sf-shelly-link">
           <summary>⚡ Shelly連携（選択中の物件）</summary>
           <p class="sf-pro-hint" id="sf-shelly-link-guide">Shelly未連携</p>
@@ -984,6 +930,92 @@
   <script type="module" src="/js/features/security/security-history-modal-v1.js?v=2559"></script>
   <script type="module" src="/js/features/security/toyoshima-security-dashboard-v1.js?v=2603"></script>
   <script type="module" src="/js/features/security/security-floor-operator-v1.js?v=2614"></script>
-  <script type="module" src="/js/features/security/customer-handover-sheet-v1.js?v=2615"></script>
+  <div class="cls-modal" id="cls-modal" hidden>
+    <div class="cls-modal-backdrop" data-cls-close></div>
+    <section
+      class="cls-card"
+      id="cls-card"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cls-title"
+    >
+      <div class="cls-tools cls-noprint">
+        <div class="cls-modal-head">
+          <h2 id="cls-title">👤 顧客ログイン管理 ＆ 引き渡しシート</h2>
+          <button type="button" class="cls-close" id="cls-close" data-cls-close>
+            ✕ 閉じる
+          </button>
+        </div>
+        <p class="cls-lead" id="cls-site">対象: —</p>
+        <p class="cls-note">社内画面だけです。お客様の画面には出しません。入口は https://tisly.jp/customer 固定です。</p>
+        <p class="cls-status" id="cls-status" role="status"></p>
+        <div class="cls-issued" id="cls-issued" hidden></div>
+        <h3 class="cls-group-title">お客様アカウント</h3>
+        <ul class="cls-accounts" id="cls-accounts"></ul>
+        <details class="cls-staff-fold" id="cls-staff" hidden>
+          <summary id="cls-staff-summary">社内アカウント</summary>
+          <ul class="cls-accounts" id="cls-staff-list"></ul>
+        </details>
+        <form class="cls-family" id="cls-family">
+          <h3>➕ 家族アカウントを追加</h3>
+          <label>ログインID
+            <input id="cls-family-id" name="username" autocomplete="off" maxlength="32" placeholder="family01" required />
+          </label>
+          <label>メモ名
+            <input id="cls-family-name" name="displayName" maxlength="40" placeholder="奥様スマホ" />
+          </label>
+          <button type="submit" class="cls-btn">追加して初期パスワードを発行</button>
+        </form>
+        <div class="cls-actions">
+          <button type="button" class="cls-btn" id="cls-print">🖨 引き渡しシートを印刷 / PDF</button>
+          <button type="button" class="cls-btn cls-btn-green" id="cls-copy">📋 LINE/メール送信用テキストをコピー</button>
+        </div>
+      </div>
+      <article class="cls-sheet" id="cls-sheet" aria-label="引き渡しシート">
+        <header class="cls-sheet-head">
+          <img src="/tisly-shield-logo-128.png?v=2508" width="56" height="56" alt="TiSLY" />
+          <div>
+            <p class="cls-kicker">TiSLY</p>
+            <h2>ご利用開始・ログインのご案内</h2>
+          </div>
+        </header>
+        <table class="cls-facts">
+          <tbody>
+            <tr><th>物件名</th><td id="cls-sheet-site">—</td></tr>
+            <tr><th>顧客コード</th><td id="cls-sheet-code">—</td></tr>
+            <tr><th>ログインID</th><td id="cls-sheet-user">—</td></tr>
+            <tr><th>メモ</th><td id="cls-sheet-memo">—</td></tr>
+            <tr><th>パスワード</th><td id="cls-sheet-pw">設定済み（再発行すると表示されます）</td></tr>
+            <tr><th>ログインURL</th><td class="cls-url" id="cls-sheet-url">https://tisly.jp/customer</td></tr>
+          </tbody>
+        </table>
+        <div class="cls-qr" id="cls-qr"></div>
+        <div class="cls-steps">
+          <section class="cls-step">
+            <h3>iPhone（Safari）</h3>
+            <ol>
+              <li>上のURLを Safari で開く</li>
+              <li>共有ボタンから「ホーム画面に追加」</li>
+              <li>アプリを開き「通知を許可」を押す</li>
+            </ol>
+          </section>
+          <section class="cls-step">
+            <h3>Android（Chrome）</h3>
+            <ol>
+              <li>上のURLを Chrome で開く</li>
+              <li>メニューから「ホーム画面に追加」</li>
+              <li>アプリを開き「通知を許可」を押す</li>
+            </ol>
+          </section>
+        </div>
+        <footer class="cls-support">
+          <strong>サポート窓口</strong>
+          <p>株式会社 TOMS<br />ご不明な点は、工事を担当した TOMS へご連絡ください。</p>
+        </footer>
+      </article>
+    </section>
+  </div>
+
+  <script type="module" src="/js/features/security/customer-handover-sheet-v1.js?v=2616"></script>
 </body>
 </html>

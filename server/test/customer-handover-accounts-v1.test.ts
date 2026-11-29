@@ -235,5 +235,33 @@ describe("customer handover accounts", { concurrency: 1 }, () => {
     );
     assert.match(client, /const PORTAL_URL = "https:\/\/tisly\.jp\/customer"/);
     assert.equal(client.includes("siteId="), false);
+    assert.match(staffHtml, /id="cls-modal" hidden/);
+    assert.match(staffHtml, /id="cls-open"/);
+    assert.match(
+      staffHtml,
+      /顧客ログイン管理・引き渡しシート（<span id="cls-count">/
+    );
+    const modalAt = staffHtml.indexOf('id="cls-modal"');
+    const listAt = staffHtml.indexOf('id="cls-accounts"');
+    const opsAt = staffHtml.indexOf('id="sf-ops-safety"');
+    assert.ok(modalAt > opsAt, "modal stays out of the top scroll");
+    assert.ok(listAt > modalAt, "account list stays inside the modal");
+    assert.equal(customerHtml.includes("cls-open"), false);
+    assert.equal(customerHtml.includes("cls-modal"), false);
+    assert.equal(customerSecurity.includes("cls-open"), false);
+    assert.equal(customerSecurity.includes("cls-modal"), false);
+    assert.match(client, /CUSTOMER_ROLES = new Set\(\["owner", "viewer"\]\)/);
+    assert.match(client, /🔑 PW再発行/);
+    assert.match(client, /data-act="sheet"/);
+    assert.match(client, /\/reissue/);
+    assert.match(client, /function openModal/);
+    assert.match(client, /\$\("cls-staff"\)/);
+    assert.match(staffHtml, /id="cls-staff" hidden/);
+    const css = fs.readFileSync(
+      "public/css/features/security/customer-handover-sheet-v1.css",
+      "utf8"
+    );
+    assert.match(css, /\.cls-row-actions\s*\{[^}]*grid-template-columns:\s*1fr 1fr/s);
+    assert.match(css, /\.cls-modal\[hidden\]/);
   });
 });

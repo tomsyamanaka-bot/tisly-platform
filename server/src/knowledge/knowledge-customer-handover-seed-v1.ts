@@ -65,6 +65,14 @@ const BODY = [
   "クエリは付けない。",
   "iPhone と Android の追加手順と",
   "LINEへ貼る文面を同じ画面に出す。",
+  "",
+  "【開き方】",
+  "アカウント一覧は常時出さない。",
+  "システム管理のボタン1つで",
+  "モーダルを開く。右上で閉じる。",
+  "お客様用を上に出し、",
+  "社内ロールは折りたたむ。",
+  "操作ボタンは2列に並べる。",
 ].join("\n");
 
 export function getCustomerHandoverModuleSeedItemsV1() {

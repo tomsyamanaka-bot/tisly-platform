@@ -1,7 +1,8 @@
 /**
  * 社内 Security の顧客ログイン管理。
- * 選択中の物件だけを扱い、
- * 平文は発行した直後だけ画面に残す。
+ * 一覧は常時出さず、ボタンの
+ * モーダルだけで開く。
+ * 平文は発行した直後だけ残す。
  */
 
 import {
@@ -60,11 +61,28 @@ function setStatus(text) {
   if (el) el.textContent = text || "";
 }
 
+/** お客様用。家族追加は viewer */
+const CUSTOMER_ROLES = new Set(["owner", "viewer"]);
+
+function isCustomerRole(role) {
+  return CUSTOMER_ROLES.has(String(role || ""));
+}
+
 function roleLabel(role) {
   if (role === "owner") return "主契約者";
-  if (role === "admin") return "管理者";
+  if (role === "admin" || role === "super_admin") return "管理者";
   if (role === "viewer") return "家族";
+  if (role === "installer") return "施工";
+  if (role === "maintenance") return "保守";
+  if (role === "manager") return "管理";
+  if (role === "surveyor") return "現調";
   return role || "利用者";
+}
+
+function compareAccounts(a, b) {
+  if (a.role === "owner" && b.role !== "owner") return -1;
+  if (b.role === "owner" && a.role !== "owner") return 1;
+  return String(a.username).localeCompare(String(b.username), "ja");
 }
 
 function statusLabel(status) {
@@ -168,41 +186,81 @@ function showIssued(username, password, lineText) {
   void lineText;
 }
 
+function paintCount() {
+  const el = $("cls-count");
+  if (el) el.textContent = String(accounts.length);
+}
+
+function accountItem(row, primaries, activePrimaries) {
+  const lastPrimary = row.primary && primaries.length <= 1;
+  const lastActive =
+    row.primary &&
+    row.status === "active" &&
+    activePrimaries.length <= 1;
+  const next = row.status === "active" ? "suspended" : "active";
+  const toggleLabel = row.status === "active" ? "停止" : "有効化";
+  const toggleClass =
+    row.status === "active" ? "cls-btn-gray" : "cls-btn-green";
+  return `<li class="cls-account">
+        <strong>${esc(row.username)}</strong>
+        <p class="cls-meta">${esc(row.displayName || roleLabel(row.role))} · ${esc(roleLabel(row.role))} · ${esc(statusLabel(row.status))}</p>
+        <div class="cls-row-actions">
+          <button type="button" class="cls-btn" data-act="reissue" data-user="${esc(row.username)}">🔑 PW再発行</button>
+          <button type="button" class="cls-btn" data-act="sheet" data-user="${esc(row.username)}">📄 引き渡しシート</button>
+          <button type="button" class="cls-btn ${toggleClass}" data-act="status" data-next="${next}" data-user="${esc(row.username)}" ${lastActive ? "disabled" : ""}>${toggleLabel}</button>
+          <button type="button" class="cls-btn cls-btn-alert" data-act="delete" data-user="${esc(row.username)}" ${lastPrimary || lastActive ? "disabled" : ""}>削除</button>
+        </div>
+      </li>`;
+}
+
+/**
+ * お客様用を上に出す。
+ * admin など社内ロールは
+ * 初期状態で折りたたむ。
+ */
 function renderAccounts() {
   const list = $("cls-accounts");
+  const staffHost = $("cls-staff");
+  const staffList = $("cls-staff-list");
+  const staffSummary = $("cls-staff-summary");
   if (!list) return;
+  paintCount();
   const activePrimaries = accounts.filter(
     (row) => row.primary && row.status === "active"
   );
   const primaries = accounts.filter((row) => row.primary);
   if (!accounts.length) {
     list.innerHTML = "<li class=\"cls-note\">ログインはまだありません。</li>";
+    if (staffHost) staffHost.hidden = true;
     selectSheet("");
     return;
   }
-  list.innerHTML = accounts
-    .map((row) => {
-      const lastPrimary = row.primary && primaries.length <= 1;
-      const lastActive =
-        row.primary &&
-        row.status === "active" &&
-        activePrimaries.length <= 1;
-      const next = row.status === "active" ? "suspended" : "active";
-      const toggleLabel = row.status === "active" ? "停止" : "有効化";
-      const toggleClass =
-        row.status === "active" ? "cls-btn-gray" : "cls-btn-green";
-      return `<li class="cls-account">
-        <strong>${esc(row.username)}</strong>
-        <p class="cls-meta">${esc(row.displayName || roleLabel(row.role))} · ${esc(roleLabel(row.role))} · ${esc(statusLabel(row.status))}</p>
-        <div class="cls-row-actions">
-          <button type="button" class="cls-btn" data-act="reissue" data-user="${esc(row.username)}">🔑 パスワード再発行</button>
-          <button type="button" class="cls-btn" data-act="sheet" data-user="${esc(row.username)}">📄 引き渡しシート</button>
-          <button type="button" class="cls-btn ${toggleClass}" data-act="status" data-next="${next}" data-user="${esc(row.username)}" ${lastActive ? "disabled" : ""}>${toggleLabel}</button>
-          <button type="button" class="cls-btn cls-btn-alert" data-act="delete" data-user="${esc(row.username)}" ${lastPrimary || lastActive ? "disabled" : ""}>削除</button>
-        </div>
-      </li>`;
-    })
-    .join("");
+  const customers = accounts
+    .filter((row) => isCustomerRole(row.role))
+    .sort(compareAccounts);
+  const staff = accounts
+    .filter((row) => !isCustomerRole(row.role))
+    .sort(compareAccounts);
+  list.innerHTML = customers.length
+    ? customers
+        .map((row) => accountItem(row, primaries, activePrimaries))
+        .join("")
+    : "<li class=\"cls-note\">お客様用のログインはまだありません。</li>";
+  if (staffHost) {
+    if (!staff.length) {
+      staffHost.hidden = true;
+    } else {
+      staffHost.hidden = false;
+      if (staffSummary) {
+        staffSummary.textContent = `社内アカウント（${staff.length}件）`;
+      }
+      if (staffList) {
+        staffList.innerHTML = staff
+          .map((row) => accountItem(row, primaries, activePrimaries))
+          .join("");
+      }
+    }
+  }
   selectSheet(sheetUsername);
 }
 
@@ -345,8 +403,50 @@ function printSheet() {
   window.print();
 }
 
+function openModal() {
+  const modal = $("cls-modal");
+  if (!modal) return;
+  modal.hidden = false;
+  $("cls-open")?.setAttribute("aria-expanded", "true");
+  document.body.classList.add("cls-modal-open");
+  $("cls-close")?.focus();
+}
+
+function closeModal() {
+  const modal = $("cls-modal");
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  $("cls-open")?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("cls-modal-open");
+  $("cls-open")?.focus();
+}
+
+/**
+ * 豊島邸はフロアシェルを隠す。
+ * ボタンだけはシステム情報の
+ * 近く、またはその直下へ出す。
+ */
+function placeLauncher() {
+  const launch = $("cls-launch");
+  if (!launch) return;
+  const toyoshima = document.body.classList.contains("is-toyoshima");
+  const infra = $("sf-infra-care");
+  const notify = $("sf-staff-notify");
+  const anchor = toyoshima || !infra ? notify : infra;
+  if (!anchor || launch.previousElementSibling === anchor) return;
+  anchor.insertAdjacentElement("afterend", launch);
+}
+
 function bind() {
-  $("cls-accounts")?.addEventListener("click", (event) => {
+  $("cls-open")?.addEventListener("click", () => openModal());
+  $("cls-modal")?.addEventListener("click", (event) => {
+    const closer = event.target.closest("[data-cls-close]");
+    if (closer) closeModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeModal();
+  });
+  $("cls-card")?.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button || !target) return;
     const username = button.getAttribute("data-user") || "";
@@ -355,7 +455,13 @@ function bind() {
       act === "reissue"
         ? reissue(username)
         : act === "sheet"
-          ? Promise.resolve(selectSheet(username))
+          ? Promise.resolve().then(() => {
+              selectSheet(username);
+              $("cls-sheet")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            })
           : act === "status"
             ? toggleStatus(username, button.getAttribute("data-next"))
             : act === "delete"
@@ -383,6 +489,8 @@ function applyScope(detail) {
   if (next?.code !== target?.code) {
     issued.clear();
     sheetUsername = "";
+    const staffFold = $("cls-staff");
+    if (staffFold) staffFold.open = false;
     const box = $("cls-issued");
     if (box) {
       box.hidden = true;
@@ -404,12 +512,19 @@ function applyScope(detail) {
 
 function boot() {
   const card = $("cls-card");
-  if (!card) return;
+  if (!card && !$("cls-launch")) return;
   if (document.body.classList.contains("sf-customer")) {
-    card.remove();
+    $("cls-launch")?.remove();
+    $("cls-modal")?.remove();
     return;
   }
   bind();
+  placeLauncher();
+  const bodyClass = new MutationObserver(() => placeLauncher());
+  bodyClass.observe(document.body, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
   applyScope(currentDetail());
   onPropertyScopeChange((detail) => applyScope(detail));
   $("sf-site-select")?.addEventListener("change", () => {

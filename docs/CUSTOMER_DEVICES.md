@@ -71,6 +71,8 @@
 
 卓上は別物件 `corebench`（`TISLYCORE001`、`HOME-JP-CORE-BENCH`）の staging だけ。見本は `rp2350/firmware/config_core_bench.py`。版は `0.3.0`。USB で書いて PoE だけで 24 時間見てから、その現場の staging に予約する。本番の file map を共通コアへ変えるのは、その記録のあと、現場ごと。他の現場の目標版は、その作業では動かさない。`config.py` は OTA で上書きしない。`force: true` は使わない。
 
+2026-11-29、PC に USB 接続されていた龍ヶ崎店の基板（`WASHMATE001` / `rp2350-ryugasaki-main-01`、当時の実機版 `1.2.42`）を、卓上検証機 `corebench` にした。書き込み前の `config.py`（1395 バイト）と `main.py`（14649 バイト）は PC の `rp2350/backups/ryugasaki_backup/` に退避した。このディレクトリは Git に入れない。実機の `:main.py` は `tisly_core_main.py`、`:config.py` は卓上用（`TISLYCORE001`、`OTA_SITE=corebench`、`OTA_CHANNEL=staging`、`SITE_PROFILE=bench`、版 `0.3.0`、API は `https://tisly.jp`）。ケーブルが無いときに `ifconfig('dhcp')` へ入るとウォッチドッグが給餌できず再起動するため、PHY が下がっているあいだは DHCP を始めず、リンクが無いあいだは名前解決もしない。リレーは `bench` のまま出さない。豊島邸 `1.2.80`、板橋 `1.6.15`、Keep Rising、龍ヶ崎店の目標版と配信マップは変えていない。`npm run build` は実行していない。
+
 参照ソースの正:
 - `server/src/shared/customer/customer-tenant-profile-v1.ts`
 - `server/src/shared/customer/customer-tenant-bindings-v1.ts`
@@ -1068,6 +1070,8 @@ USB なしで PoE LAN 経由の MicroPython 遠隔更新を標準化する。
 
 | 日付 | 内容 |
 |------|------|
+| 2026-11-30 | 社内 `/app/security` の顧客ログイン一覧を常時表示から外し、システム管理のボタン1つでモーダルを開く。お客様用を上、社内ロールは折りたたみ。再発行・家族追加・停止・削除・引き渡しのAPIと既存データは変えていない。お客様画面には出さない。豊島邸 `1.2.80`、板橋 `1.6.15`、龍ヶ崎、Keep Rising の実機と目標版は動かしていない |
+| 2026-11-29 | USB 接続中の龍ヶ崎店基板を卓上 `corebench`（`TISLYCORE001` / `0.3.0` / staging / `bench`）へ書き換えた。退避は `rp2350/backups/ryugasaki_backup/`。PHY が無いあいだは DHCP と名前解決をしない。豊島邸 `1.2.80`、板橋 `1.6.15`、龍ヶ崎店と Keep Rising の目標版と配信マップは変えていない |
 | 2026-11-29 | 社内 `/app/security` に、選択中物件の顧客パスワード再発行、家族ログインの追加と停止、A4引き渡しシートを追加。入口は `https://tisly.jp/customer` のみ。お客様画面には出さない。既存アカウントのハッシュは変更しない。豊島邸 `1.2.80`、板橋 `1.6.15`、龍ヶ崎、Keep Rising の実機と目標版は動かしていない |
 | 2026-11-19 | 豊島邸 1.2.67 と板橋自宅 1.6.12 で確認した RP2350 の共通標準を設計書、新規現場テンプレート `rp2350/firmware/templates/rp2350_standard_main.py`、社内ナレッジへ追記した。JST、stream OTA、起動時全OFF、通電上限、スライダー秒、稼働秒、点検中、社内通知、出荷前の USB 抜去を基準にした。稼働中の豊島邸、板橋自宅、龍ヶ崎店の実機コード、目標版、OTA 予約は変えない |
 | 2026-11-19 | 豊島邸の遠近ビームは、遠近2段階・威嚇点滅・すぐ全点灯のすべてで、DI1でもDI2でもDO1とDO2をスライダー秒で終わらせて消す。威嚇点滅の固定30秒は廃止。点滅は0.5秒。DO3はフラッシュ秒のまま分ける。通知のみはリレーを出さない。配信は1.2.67。板橋1.6.12、端子、JST、config.pyのピン、点検中、通電上限、.ota_rebootは変えない。USBでは書かない |
@@ -1181,6 +1185,8 @@ GPIO は Waveshare 公式。DI1〜DI3 は GPIO9〜11、DO1〜DO2 は GPIO17〜18
 2026-10-27 以降の起動は、2 秒のハードウェア待ちのあと DHCP を 10 秒試す。取得できないときは予備固定 IP `192.168.1.200`（マスク `255.255.255.0`、ゲートウェイ `192.168.1.1`）へ戻る。上の表にある `192.168.1.236` はそれ以前の値。DI1 と DI2 の確定は 50ms。人感の 1〜30 秒はそのまま。緑点滅はハートビート成功時だけ、途絶は赤点滅のまま再試行する。Web Push は WASHMATE001 の契約アカウント購読へ送る。
 
 2026-11-01、社内 `/app/security` の物件セレクトは板橋自宅（`SEC-JP-ITABASHI-LIVE`）、豊島邸（`SEC-JP-TOYOSHIMA-001`）、ウォッシュメイト龍ヶ崎店（`SEC-JP-RYUGASAKI-001`）を出す。端子表と保存済み設定は変えていない。未ログインの実機操作は送らない。
+
+2026-11-29、USB 接続されていたこの店の基板は卓上 `corebench`（`TISLYCORE001`、版 `0.3.0`）として起動する。店の目標版、端子、配信マップ、お客様画面は変えていない。戻すときは退避した `config.py` と `main.py` を書き戻す。
 
 2026-11-04、Keep Rising を追記した。上の 2026-11-01 のセレクト文は当時の範囲。以降の社内セレクトには `SEC-JP-KEEPRISING-001` も含まれる。詳細は次節。
 
