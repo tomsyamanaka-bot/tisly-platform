@@ -2614,3 +2614,38 @@ export const MOCK_INFRA_CARE_ITEMS: KnowledgeItem[] = [
     ].join("\n"),
   },
 ];
+
+export const LAN_FLAP_KNOWLEDGE_TITLES = [
+  "【死活監視強化】5分周期内のLAN瞬断即時報告・短時間再起動自動検知仕様（社内/app専用）",
+] as const;
+
+/** LAN瞬断と短時間再起動（末尾追記。社内だけ） */
+export const MOCK_LAN_FLAP_ITEMS: KnowledgeItem[] = [
+  {
+    id: "kn-seed-lan-flap-reboot-001",
+    title: LAN_FLAP_KNOWLEDGE_TITLES[0],
+    summary:
+      "W5500のリンクが10秒以上切れて戻ったら、次の5分心拍を待たず社内履歴へ残す。30秒以上だけ社内Push。稼働秒が戻った再起動も社内だけに残し、OTA更新は通知しない。",
+    genre: "IOT関連",
+    tags: [
+      "#死活監視",
+      "#LAN瞬断",
+      "#再起動検知",
+      "#W5500",
+      "#社内専用",
+      "#TiSLY_Core",
+    ],
+    pdf_url: null,
+    createdAt: "2026-11-29T01:00:00.000Z",
+    body: [
+      "リンク断の開始時刻はメモリだけ。Flashへは書かない。",
+      "10秒以上の復帰は lan_flap と切断秒を即時に送る。",
+      "社内履歴は「LAN瞬断・復帰（切断：〇〇秒）」。",
+      "30秒以上だけ社内Push。15分は同じ物件へ出さない。",
+      "点検中は履歴だけ残し、Pushは出さない。",
+      "稼働秒が前回より減ったら短時間再起動。",
+      "理由がOTA更新の再起動は履歴だけ。",
+      "お客様の /customer には出さない。",
+    ].join("\n"),
+  },
+];

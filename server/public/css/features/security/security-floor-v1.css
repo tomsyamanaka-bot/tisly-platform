@@ -553,10 +553,22 @@
   background: rgba(22, 163, 74, 0.1);
 }
 
+.sf-online-pill.is-online {
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(22, 163, 74, 0.1);
+}
+
 .sf-online-pill.is-offline {
   color: #b91c1c;
   border-color: rgba(185, 28, 28, 0.38);
   background: rgba(254, 226, 226, 0.95);
+}
+
+.sf-online-pill.is-caution {
+  color: #a16207;
+  border-color: rgba(202, 138, 4, 0.45);
+  background: rgba(254, 243, 199, 0.95);
 }
 
 .sf-bell {

@@ -10,6 +10,7 @@ import {
   isHardwareOnline,
   NO_STORE_FETCH,
 } from "./use-toyoshima-status-v1.js";
+import { paintStaffOnlinePill } from "./staff-online-pill-v1.js";
 
 export const ITABASHI_STATUS_PATH = "/api/home/v1/itabashi/status";
 export const ITABASHI_HEARTBEAT_PATH = "/api/home/v1/itabashi/heartbeat";
@@ -148,11 +149,10 @@ export function applyItabashiHardwareStatus(status) {
       : "🔄 更新があります（自動更新待機中）"
   );
   const pill = document.getElementById("sf-online");
-  if (pill) {
-    pill.textContent = online ? "🟢 オンライン" : "🔴 オフライン";
-    pill.classList.toggle("is-offline", !online);
-    pill.classList.remove("is-alert");
-  }
+  paintStaffOnlinePill(pill, {
+    online,
+    confirmed: online || !!status.lastHeartbeatAt,
+  });
   const latencyEl = document.getElementById("ib-latency-val");
   if (latencyEl && status.latencyMs != null) {
     const ms = Math.max(0, Math.round(Number(status.latencyMs) || 0));

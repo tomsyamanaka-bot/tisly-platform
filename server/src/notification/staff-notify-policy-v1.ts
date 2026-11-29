@@ -126,6 +126,8 @@ export function classifyStaffEventClassV1(
     name.includes("ops_cabinet_danger") ||
     name.includes("ops_wdt_frequent") ||
     name.includes("ops_sensor_flood") ||
+    name.includes("lan_flap") ||
+    name.includes("short_reboot") ||
     name.includes("ssl_cert") ||
     name.includes("cert_expir")
   ) {

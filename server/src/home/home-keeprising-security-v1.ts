@@ -587,6 +587,7 @@ export async function recordKeepRisingHeartbeatV1(input: {
   uptimeSec?: unknown;
   resetReason?: unknown;
   doLimitCuts?: unknown;
+  disconnectSec?: unknown;
   outputs?: unknown;
 }): Promise<{ online: true; boardTempC: number | null }> {
   runtime.lastHeartbeatAt = nowIso();
@@ -611,6 +612,7 @@ export async function recordKeepRisingHeartbeatV1(input: {
     uptimeSec: input.uptimeSec,
     resetReason: input.resetReason,
     doLimitCuts: input.doLimitCuts,
+    disconnectSec: input.disconnectSec,
   });
   await applyCabinetTempV1({
     siteId: HOME_JP_KEEPRISING_SITE_ID_V1,

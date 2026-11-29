@@ -190,6 +190,8 @@ export interface ToyoshimaTimelineEventV1 {
     | "shelly_auto_reboot"
     | "board_overheat"
     | "board_temp_toms"
+    | "lan_flap"
+    | "short_reboot"
     | "mode_change";
   title: string;
   detail?: string;
@@ -668,6 +670,7 @@ export async function recordToyoshimaHeartbeatV1(input: {
   uptimeSec?: unknown;
   resetReason?: unknown;
   doLimitCuts?: unknown;
+  disconnectSec?: unknown;
 }): Promise<void> {
   const at = nowIso();
   const prev = runtime.deviceComm[input.building];
@@ -712,12 +715,34 @@ export async function recordToyoshimaHeartbeatV1(input: {
   if (temp != null) {
     await processToyoshimaBoardTempV1(input.building, temp);
   }
-  await applyDeviceHealthV1({
+  const watch = await applyDeviceHealthV1({
     siteId: input.siteId || "HOME-JP-TOYOSHIMA",
     uptimeSec: input.uptimeSec,
     resetReason: input.resetReason,
     doLimitCuts: input.doLimitCuts,
+    disconnectSec: input.disconnectSec,
   });
+  /* 社内の動作履歴だけ。顧客の画面には出さない。 */
+  if (watch.lanFlap.record) {
+    appendTimeline({
+      at,
+      building: input.building,
+      kind: "lan_flap",
+      title: watch.lanFlap.message,
+      detail: "社内のみ",
+      audience: "toms",
+    });
+  }
+  if (watch.shortReboot.record) {
+    appendTimeline({
+      at,
+      building: input.building,
+      kind: "short_reboot",
+      title: watch.shortReboot.message,
+      detail: "社内のみ",
+      audience: "toms",
+    });
+  }
   /* ハートビートは死活・温度・版・IP のみ。DI では発報しない。 */
   persistToyoshimaHeartbeatV1();
 }
@@ -2926,8 +2951,10 @@ export async function sendToyoshimaTestNotifyV1(
 
 /** 動作ログレポート（テキスト） */
 export function buildToyoshimaActivityReportV1(
-  siteId?: string | null
+  siteId?: string | null,
+  options?: { includeStaff?: boolean }
 ): string {
+  const includeStaff = options?.includeStaff === true;
   const dash = buildToyoshimaSecurityDashboardV1(siteId);
   const lines = [
     `豊島邸 Security 動作レポート`,
@@ -2939,6 +2966,7 @@ export function buildToyoshimaActivityReportV1(
     "— イベント履歴 —",
   ];
   for (const ev of dash.timeline) {
+    if (!includeStaff && ev.audience === "toms") continue;
     lines.push(
       `${ev.at} | ${ev.title}${ev.detail ? ` / ${ev.detail}` : ""}`
     );

@@ -647,6 +647,51 @@ def heartbeat_due(last_ms, now_ms):
     return int(now_ms) - int(last_ms) >= HEARTBEAT_PERIOD_MS
 
 
+def lan_flap_seconds(elapsed_ms):
+    """10秒未満は報告しない。
+    切断秒は整数。Flashへは書かない。
+    """
+    if elapsed_ms is None:
+        return None
+    elapsed = int(elapsed_ms)
+    if elapsed < 0:
+        elapsed = 0
+    if elapsed < 10000:
+        return None
+    return int(elapsed // 1000)
+
+
+def observe_lan_link(was_up, down_ms, link_up, now_ms, elapsed_ms=None):
+    """一度上がったリンクの切断開始を覚える。
+    復帰が10秒以上なら切断秒を返す。
+    値はメモリだけ。Flashへは書かない。
+    """
+    now = int(now_ms)
+    if not link_up:
+        if was_up and down_ms is None:
+            return True, now, None
+        return bool(was_up), down_ms, None
+    if down_ms is None:
+        return True, None, None
+    if elapsed_ms is None:
+        elapsed_ms = now - int(down_ms)
+    sec = lan_flap_seconds(elapsed_ms)
+    return True, None, sec
+
+
+def attach_lan_flap(payload, disconnect_sec):
+    """10秒以上の瞬断を心拍へ載せる。"""
+    if payload is None:
+        payload = {}
+    sec = lan_flap_seconds(int(disconnect_sec) * 1000)
+    if sec is None:
+        return payload
+    payload["event"] = "lan_flap"
+    payload["lan_flap"] = True
+    payload["disconnect_sec"] = int(sec)
+    return payload
+
+
 def build_heartbeat(boot_ms, now_ms, reason, board_temp):
     """稼働秒、起動理由、盤内温度、ストリーム更新。force は入れない。"""
     diff = int(now_ms) - int(boot_ms)
@@ -2030,6 +2075,9 @@ def main():
     last_hb = None
     last_ntp = None
     link_fails = 0
+    lan_was_up = False
+    lan_down_ms = None
+    pending_flap = None
     while True:
         kick()
         now = time.ticks_ms()
@@ -2057,17 +2105,37 @@ def main():
         except Exception:
             levels = {}
         service_once(engine, pins, levels, now, utc)
-        if heartbeat_due(last_hb, now):
+        link_up = _link_ready(nic)
+        elapsed = None
+        if link_up and lan_down_ms is not None:
+            try:
+                elapsed = time.ticks_diff(now, lan_down_ms)
+            except Exception:
+                elapsed = None
+        lan_was_up, lan_down_ms, flap_sec = observe_lan_link(
+            lan_was_up, lan_down_ms, link_up, now, elapsed
+        )
+        if flap_sec is not None:
+            pending_flap = flap_sec
+        # 復帰の瞬間だけ即送る。失敗は次の5分に残す。
+        scheduled = heartbeat_due(last_hb, now)
+        due = scheduled or flap_sec is not None
+        if due:
             temp = read_board_temperature_c()
             body = build_heartbeat(boot_ms, now, reason, temp)
             body["profile"] = engine.profile_name
-            last_hb = now
+            if pending_flap is not None:
+                attach_lan_flap(body, pending_flap)
             reached = False
             try:
                 reached = _api_ok(config, kick)
             except Exception:
                 reached = False
+            if scheduled or reached:
+                last_hb = now
             link_fails, action = note_link_result(link_fails, reached)
+            if reached:
+                pending_flap = None
             if action == "reinit":
                 nic = _open_nic(kick, time.sleep_ms)
                 _bring_link(nic, kick, time.sleep_ms, config)

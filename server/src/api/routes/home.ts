@@ -1883,6 +1883,8 @@ function registerToyoshimaHomeRoutes(prefix: string): void {
         uptimeSec: req.body?.uptime_sec ?? req.body?.uptimeSec,
         resetReason: req.body?.reset_reason ?? req.body?.resetReason,
         doLimitCuts: req.body?.do_limit_cuts ?? req.body?.doLimitCuts,
+        disconnectSec:
+          req.body?.disconnect_sec ?? req.body?.disconnectSec,
       });
       const firmwareVersion = String(
         req.body?.firmware_version ??
@@ -2180,7 +2182,10 @@ function registerToyoshimaHomeRoutes(prefix: string): void {
   homeRouter.get(`${prefix}/report`, (req, res) => {
     const siteId = String(req.query.siteId ?? SEC_JP_TOYOSHIMA_SITE_ID_V1).trim();
     const format = String(req.query.format ?? "text").trim();
-    const body = buildToyoshimaActivityReportV1(siteId);
+    const includeStaff = String(req.query.staff ?? "") === "1";
+    const body = buildToyoshimaActivityReportV1(siteId, {
+      includeStaff,
+    });
     if (format === "json") {
       res.json({
         ok: true,
@@ -2305,6 +2310,7 @@ homeRouter.post("/itabashi/heartbeat", (req, res) => {
     uptimeSec: req.body?.uptime_sec ?? req.body?.uptimeSec,
     resetReason: req.body?.reset_reason ?? req.body?.resetReason,
     doLimitCuts: req.body?.do_limit_cuts ?? req.body?.doLimitCuts,
+    disconnectSec: req.body?.disconnect_sec ?? req.body?.disconnectSec,
   });
   noteItabashiMmwaveDiagV1({
     firmwareVersion:

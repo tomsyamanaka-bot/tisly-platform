@@ -5,6 +5,7 @@
  */
 
 import { showViewportToast } from "./toast-viewport-v1.js";
+import { paintStaffOnlinePill } from "./staff-online-pill-v1.js";
 import {
   formatAlarmTime,
   renderOperatorGuardModes,
@@ -609,7 +610,11 @@ function renderKpi(site, _dash) {
     kpi.removeAttribute("aria-hidden");
   }
   setHtml("sf-kpi", html);
-  setText("sf-online", online ? "● オンライン" : "● オフライン");
+  const seenHb = !!soc.lastHeartbeatAt;
+  paintStaffOnlinePill($("sf-online"), {
+    online,
+    confirmed: online || seenHb,
+  });
 }
 
 function renderAlarms(site) {
@@ -903,7 +908,12 @@ async function loadOperator(opts = {}) {
     }
   } catch (err) {
     if (!state.site) bootFallback();
-    if (!soft) setText("sf-online", "● オフライン（モック）");
+    if (!soft) {
+      paintStaffOnlinePill($("sf-online"), {
+        online: false,
+        confirmed: true,
+      });
+    }
     console.warn("[security-floor] API fallback", err);
   }
 }

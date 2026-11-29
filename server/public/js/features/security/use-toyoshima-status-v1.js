@@ -5,6 +5,7 @@
  */
 
 import { tislyCustomerUpdateStatusLabel } from "../../tisly-release-version-v1.js";
+import { paintStaffOnlinePill } from "./staff-online-pill-v1.js";
 
 export const TOYOSHIMA_STATUS_PATH =
   "/api/home/v1/toyoshima/status";
@@ -151,11 +152,10 @@ export function applyToyoshimaHardwareStatus(status) {
     : "🔴 オフライン（通信途絶）";
 
   const pill = document.getElementById("sf-online");
-  if (pill) {
-    pill.textContent = online ? "🟢 オンライン" : "🔴 オフライン";
-    pill.classList.toggle("is-offline", !online);
-    pill.classList.remove("is-alert");
-  }
+  paintStaffOnlinePill(pill, {
+    online,
+    confirmed: online || !!status.lastHeartbeatAt,
+  });
 
   const operatorEl = document.getElementById("ts-online-val");
   if (operatorEl) {

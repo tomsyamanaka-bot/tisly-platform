@@ -1072,7 +1072,17 @@ describe("security-floor-v1", () => {
     assert.match(itabashiHookJs, /useItabashiStatus/);
     assert.match(itabashiHookJs, /\/api\/home\/v1\/itabashi\/status/);
     assert.match(itabashiHookJs, /applyItabashiHardwareStatus/);
-    assert.match(itabashiHookJs, /🟢 オンライン/);
+    assert.match(itabashiHookJs, /paintStaffOnlinePill/);
+    const pillJs = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/staff-online-pill-v1.js"
+      ),
+      "utf8"
+    );
+    assert.match(pillJs, /🟢 オンライン/);
+    assert.match(pillJs, /🔴 オフライン/);
+    assert.match(pillJs, /🟡 未確認/);
     assert.match(itabashiHookJs, /forceSync/);
     assert.match(itabashiHookJs, /cv-board-temp-val/);
     assert.match(itabashiHookJs, /―（取得中）/);

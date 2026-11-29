@@ -389,6 +389,10 @@ ch_states = {str(i): "off" for i in range(1, 9)}
 input_states = {str(i): "off" for i in range(1, 9)}
 
 _lan = None
+# リンク断の開始。メモリだけ。Flashへは書かない。
+_lan_was_up = False
+_lan_down_ms = None
+_pending_lan_flap_sec = None
 _link_fails = 0
 _security = None
 _wdt = None
@@ -1737,9 +1741,98 @@ async def event_retry_loop():
         await asyncio.sleep_ms(EVENT_RETRY_MS)
 
 
+def lan_flap_seconds(elapsed_ms):
+    """10秒未満は報告しない。
+    切断秒は整数。Flashへは書かない。
+    """
+    if elapsed_ms is None:
+        return None
+    elapsed = int(elapsed_ms)
+    if elapsed < 0:
+        elapsed = 0
+    if elapsed < 10000:
+        return None
+    return int(elapsed // 1000)
+
+
+def observe_lan_link(was_up, down_ms, link_up, now_ms, elapsed_ms=None):
+    """一度上がったリンクの切断開始を覚える。
+    復帰が10秒以上なら切断秒を返す。
+    値はメモリだけ。Flashへは書かない。
+    """
+    now = int(now_ms)
+    if not link_up:
+        if was_up and down_ms is None:
+            return True, now, None
+        return bool(was_up), down_ms, None
+    if down_ms is None:
+        return True, None, None
+    if elapsed_ms is None:
+        elapsed_ms = now - int(down_ms)
+    sec = lan_flap_seconds(elapsed_ms)
+    return True, None, sec
+
+
+def attach_lan_flap(payload, disconnect_sec):
+    """10秒以上の瞬断を心拍へ載せる。"""
+    if payload is None:
+        payload = {}
+    sec = lan_flap_seconds(int(disconnect_sec) * 1000)
+    if sec is None:
+        return payload
+    payload["event"] = "lan_flap"
+    payload["lan_flap"] = True
+    payload["disconnect_sec"] = int(sec)
+    return payload
+
+
+def _lan_link_up():
+    """W5500 のリンクと自分のIP。
+    外部への疎通確認はしない。
+    """
+    nic = _lan
+    try:
+        if nic is None or not nic.isconnected():
+            return False
+        cfg = nic.ifconfig()
+        ip = cfg[0] if cfg else ""
+        return bool(ip) and ip != "0.0.0.0"
+    except Exception:
+        return False
+
+
+def _poll_lan_flap():
+    """復帰が10秒以上なら、5分を待たず送る。
+    失敗しても次の心拍に残す。
+    """
+    global _lan_was_up, _lan_down_ms, _pending_lan_flap_sec
+    now = time.ticks_ms()
+    link_up = _lan_link_up()
+    elapsed = None
+    if link_up and _lan_down_ms is not None:
+        try:
+            elapsed = time.ticks_diff(now, _lan_down_ms)
+        except Exception:
+            elapsed = None
+    was, down, sec = observe_lan_link(
+        _lan_was_up, _lan_down_ms, link_up, now, elapsed
+    )
+    _lan_was_up = was
+    _lan_down_ms = down
+    if sec is None:
+        return False
+    _pending_lan_flap_sec = int(sec)
+    kick_watchdog(_wdt)
+    try:
+        return bool(send_heartbeat())
+    except Exception as exc:
+        log_error("lan flap hb: {}".format(exc))
+        return False
+
+
 def send_heartbeat():
     """起動直後＆5分周期 — 豊島邸 heartbeat API。"""
-    global _last_hb_ok
+    global _last_hb_ok, _pending_lan_flap_sec
     try:
         building = _building()
         extra = {
@@ -1755,6 +1848,7 @@ def send_heartbeat():
             "reset_reason": _reset_reason,
             "ip": get_ip(),
         }
+        flap_sec = _pending_lan_flap_sec
         if _do_mod and _do_guard:
             try:
                 extra.update(
@@ -1769,6 +1863,8 @@ def send_heartbeat():
         # センサー検知は /event だけ。HB に DI 状態を載せない。
         if _kit:
             extra.update(_kit.payload_fields())
+        if flap_sec is not None:
+            attach_lan_flap(extra, flap_sec)
         payload = build_heartbeat_payload(
             building,
             site_id=_site_id(),
@@ -1803,6 +1899,8 @@ def send_heartbeat():
         else:
             set_rgb_status("ok")
         log("heartbeat sent ({}) ONLINE".format(building))
+        if flap_sec is not None:
+            _pending_lan_flap_sec = None
         _stash_hb_command(body)
         if mark_boot_ok:
             try:
@@ -2500,8 +2598,17 @@ async def async_main():
         except Exception as cmd_exc:
             log_error("命令処理: {}".format(cmd_exc))
 
+        flap_sent = False
+        try:
+            flap_sent = bool(_poll_lan_flap())
+        except Exception as lan_exc:
+            log_error("lan watch: {}".format(lan_exc))
         now = time.ticks_ms()
-        if time.ticks_diff(now, next_heartbeat_ms) >= 0:
+        if flap_sent:
+            next_heartbeat_ms = time.ticks_add(
+                now, heartbeat_interval_ms
+            )
+        elif time.ticks_diff(now, next_heartbeat_ms) >= 0:
             if not get_ip():
                 ensure_network_or_retry()
             # NTP は 6 時間ごと。失敗してもリレーは続ける。

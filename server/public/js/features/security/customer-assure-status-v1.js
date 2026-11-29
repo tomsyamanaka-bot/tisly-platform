@@ -4,6 +4,7 @@
  */
 
 import { tislyCustomerUpdateStatusLabel } from "../../tisly-release-version-v1.js";
+import { paintStaffOnlinePill } from "./staff-online-pill-v1.js";
 import { isItabashiSecuritySite, fetchItabashiStatus } from "./use-itabashi-status-v1.js";
 import { fetchToyoshimaStatus, isHardwareOnline } from "./use-toyoshima-status-v1.js";
 import { isToyoshimaSecuritySite } from "./toyoshima-security-dashboard-v1.js";
@@ -82,17 +83,19 @@ function keepRisingOnline(status) {
   return heartbeatWithin(status, KEEPRISING_ONLINE_MS);
 }
 
-function paintKeepRisingHeaderOnline(online) {
+function paintKeepRisingHeaderOnline(online, status) {
   const pill = document.getElementById("sf-online");
-  if (!pill) return;
-  pill.textContent = online ? "🟢 オンライン" : "🔴 オフライン";
-  pill.classList.toggle("is-offline", !online);
+  const seen = !!(status?.lastHeartbeatAt || status?.lastCommAt);
+  paintStaffOnlinePill(pill, {
+    online,
+    confirmed: online || seen,
+  });
 }
 
 export function paintCustomerAssureCardV1(status) {
   const keepRising = isKeepRisingStatus(status);
   const online = keepRising ? keepRisingOnline(status) : onlineOf(status);
-  if (keepRising) paintKeepRisingHeaderOnline(online);
+  if (keepRising) paintKeepRisingHeaderOnline(online, status);
   const onlineEl = document.getElementById("sf-assure-online");
   if (onlineEl) {
     onlineEl.textContent = online

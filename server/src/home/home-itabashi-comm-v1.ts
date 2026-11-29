@@ -355,6 +355,7 @@ export function recordItabashiHeartbeatV1(input?: {
   uptimeSec?: unknown;
   resetReason?: unknown;
   doLimitCuts?: unknown;
+  disconnectSec?: unknown;
 }): ItabashiStatusSsotV1 {
   const at = nowIso();
   void deliverCommRecoveryV1({
@@ -387,6 +388,7 @@ export function recordItabashiHeartbeatV1(input?: {
     uptimeSec: input?.uptimeSec,
     resetReason: input?.resetReason,
     doLimitCuts: input?.doLimitCuts,
+    disconnectSec: input?.disconnectSec,
   });
   return buildItabashiStatusSsotV1();
 }

@@ -984,10 +984,25 @@ function renderSystemLogRowsHtmlV1(logs) {
 }
 
 /** 総合システムログ描画（直近10件） */
+function hideStaffLinkLogsV1(logs) {
+  const customer =
+    document.body?.classList?.contains("hm-customer") ||
+    document.body?.classList?.contains("sf-customer");
+  if (!customer) return logs;
+  return logs.filter((row) => {
+    const detail = row?.detail || {};
+    if (detail.staffOnly === true) return false;
+    if (detail.audience === "toms") return false;
+    return true;
+  });
+}
+
 export function renderSystemLogs(logs, options = {}) {
   const root = byId("hm-system-logs");
   if (!root) return;
-  __hmSystemLogsCache = Array.isArray(logs) ? logs : [];
+  __hmSystemLogsCache = hideStaffLinkLogsV1(
+    Array.isArray(logs) ? logs : []
+  );
   const plain = Boolean(options.plain);
   if (!__hmSystemLogsCache.length) {
     root.innerHTML = '<p class="hm-empty">動作ログはまだありません</p>';

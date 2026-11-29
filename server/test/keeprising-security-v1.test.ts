@@ -337,7 +337,8 @@ describe("keeprising security", () => {
     assert.match(customerJs, /ビームセンサー1（外周）検知/);
     assert.match(customerJs, /投光器1点灯/);
     assert.match(customerJs, /cache: "no-store"/);
-    assert.match(assureJs, /🟢 オンライン/);
+    assert.match(assureJs, /paintStaffOnlinePill/);
+    assert.match(assureJs, /🟢 オンライン|staff-online-pill-v1/);
     assert.match(assureJs, /24\.5/);
   });
 

@@ -11,7 +11,8 @@
 // GPIO44 の生値と模擬発報は v2611。
 // 請求の振込先は画面の中だけ。v2612。
 // 振込先の枠を白地と紺で残す。v2613。
-const SW_VERSION = "tisly-pwa-v2613-invoice-bank";
+const SW_VERSION = "tisly-pwa-v2614-lan-flap";
+/* tisly-pwa-v2613-invoice-bank */
 /* tisly-pwa-v2605-site-lifecycle */
 /* tisly-pwa-v2604-site-signals */
 /* tisly-pwa-v2603-astro-recovery */

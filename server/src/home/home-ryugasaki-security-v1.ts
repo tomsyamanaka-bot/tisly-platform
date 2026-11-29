@@ -507,6 +507,7 @@ export async function recordRyugasakiHeartbeatV1(input: {
   uptimeSec?: unknown;
   resetReason?: unknown;
   doLimitCuts?: unknown;
+  disconnectSec?: unknown;
 }): Promise<{ online: true; boardTempC: number | null }> {
   runtime.lastHeartbeatAt = nowIso();
   resetShellyOutageRetriesV1(HOME_JP_RYUGASAKI_SITE_ID_V1);
@@ -525,6 +526,7 @@ export async function recordRyugasakiHeartbeatV1(input: {
     uptimeSec: input.uptimeSec,
     resetReason: input.resetReason,
     doLimitCuts: input.doLimitCuts,
+    disconnectSec: input.disconnectSec,
   });
   if (temp != null) {
     runtime.boardTempC = temp;

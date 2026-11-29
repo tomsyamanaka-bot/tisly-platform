@@ -1231,7 +1231,9 @@ function classifyHistoryEvent(ev) {
 }
 
 function renderCustomerHistoryTimeline(timeline, limit = 40) {
-  const rows = (timeline || []).slice(0, limit);
+  const rows = (timeline || [])
+    .filter((ev) => ev.audience !== "toms")
+    .slice(0, limit);
   if (!rows.length) {
     return '<p class="ts-empty">まだできごとはありません</p>';
   }
@@ -1704,8 +1706,10 @@ function renderActivityLog(timeline, limit = 10) {
   return rows
     .map((ev) => {
       const ico =
-        ev.kind === "comm_loss"
+        ev.kind === "comm_loss" || ev.kind === "lan_flap"
           ? "🔴"
+          : ev.kind === "short_reboot"
+            ? "🟡"
           :         ev.kind === "comm_recovered"
             ? "🟢"
             : ev.kind === "board_overheat"
@@ -3435,7 +3439,7 @@ function bindToyoshimaControls() {
       }
       if (action === "export_report") {
         const res = await fetch(
-          `${HOME_API}/toyoshima/report?siteId=${encodeURIComponent(TOYOSHIMA_SEC_ID)}`,
+          `${HOME_API}/toyoshima/report?siteId=${encodeURIComponent(TOYOSHIMA_SEC_ID)}${isCustomerPortal() ? "" : "&staff=1"}`,
           { cache: "no-store" }
         );
         const text = await res.text();

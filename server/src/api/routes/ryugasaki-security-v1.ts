@@ -167,6 +167,8 @@ export function registerRyugasakiSecurityRoutesV1(router: Router): void {
         uptimeSec: req.body?.uptime_sec ?? req.body?.uptimeSec,
         resetReason: req.body?.reset_reason ?? req.body?.resetReason,
         doLimitCuts: req.body?.do_limit_cuts ?? req.body?.doLimitCuts,
+        disconnectSec:
+          req.body?.disconnect_sec ?? req.body?.disconnectSec,
       });
       const kitting = extractTislyKittingFromHeartbeatV1(req.body);
       const ota = recordTislyOtaDeviceFirmwareV1({

@@ -223,7 +223,9 @@ function toyoshimaTimelineLabelV1(ev: {
 function toyoshimaHistoryCardsV1(): SecurityHistoryCardV1[] {
   try {
     const dash = buildToyoshimaSecurityDashboardV1();
-    return (dash.timeline || []).map((ev) => ({
+    return (dash.timeline || [])
+      .filter((ev) => ev.audience !== "toms")
+      .map((ev) => ({
       id: String(ev.id || `TS-${ev.at}`),
       at: ev.at,
       atLabel: formatSecurityHistoryAtLabelV1(ev.at),

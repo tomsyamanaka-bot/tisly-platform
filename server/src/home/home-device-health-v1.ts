@@ -62,6 +62,10 @@ interface HealthSlotV1 {
     resetReason: string | null;
   }>;
   seenCuts: string[];
+  /** LAN瞬断Pushの最終時刻 */
+  lastLanFlapPushMs?: number;
+  /** 短時間再起動Pushの最終時刻 */
+  lastShortRebootPushMs?: number;
 }
 
 interface HealthStateV1 {
@@ -253,6 +257,14 @@ function parseCuts(raw: unknown): Array<{
   return rows;
 }
 
+export interface ShortRebootNoteV1 {
+  prevUptimeSec: number;
+  uptimeSec: number;
+  resetReason: string | null;
+  resetLabel: string;
+  ota: boolean;
+}
+
 export function noteDeviceHealthV1(input: {
   siteId: string;
   uptimeSec?: unknown;
@@ -263,18 +275,26 @@ export function noteDeviceHealthV1(input: {
   stored: boolean;
   staffAlert: string | null;
   newCuts: Array<{ ch: number; limitSec: number | null }>;
+  /** 5分以内に稼働秒が戻った再起動 */
+  shortReboot: ShortRebootNoteV1 | null;
 } {
   const uptime = parseUptimeSecV1(input.uptimeSec);
   const reason = parseResetReasonV1(input.resetReason);
   const cuts = parseCuts(input.doLimitCuts);
   if (uptime == null && !reason && cuts.length === 0) {
-    return { stored: false, staffAlert: null, newCuts: [] };
+    return {
+      stored: false,
+      staffAlert: null,
+      newCuts: [],
+      shortReboot: null,
+    };
   }
   const nowMs = input.nowMs ?? Date.now();
   const state = loadState();
   const key = canonicalOpsSiteKeyV1(input.siteId);
   const slot = slotOf(state, key);
   const name = opsSiteDisplayNameV1(input.siteId);
+  let shortReboot: ShortRebootNoteV1 | null = null;
   if (uptime != null) {
     const prev = slot.uptimeSec;
     const prevMax = slot.maxUptimeSec;
@@ -283,6 +303,20 @@ export function noteDeviceHealthV1(input: {
     const restarted =
       prev == null ||
       uptime + DEVICE_HEALTH_ROLLBACK_SEC_V1 < prev;
+    /* 前回より減っていれば、5分以内の再起動。
+       初回の心拍は再起動に数えない。 */
+    if (
+      prev != null &&
+      uptime + DEVICE_HEALTH_ROLLBACK_SEC_V1 < prev
+    ) {
+      shortReboot = {
+        prevUptimeSec: prev,
+        uptimeSec: uptime,
+        resetReason: reason,
+        resetLabel: resetReasonLabelV1(reason),
+        ota: reason === "OTA",
+      };
+    }
     // 正常なOTA更新の再起動は、WDT頻発の回数に加えない。
     if (restarted && reason !== "OTA") {
       if (reason === "WDT") {
@@ -336,5 +370,31 @@ export function noteDeviceHealthV1(input: {
     slot.lastAlertMs = nowMs;
   }
   saveState(state);
-  return { stored: true, staffAlert, newCuts };
+  return { stored: true, staffAlert, newCuts, shortReboot };
+}
+
+/** 社内Pushの間隔を物件ごとに覚える。 */
+export function readStaffLinkPushV1(siteId: string): {
+  lastLanFlapPushMs: number | null;
+  lastShortRebootPushMs: number | null;
+} {
+  const state = loadState();
+  const slot = state.slots[canonicalOpsSiteKeyV1(siteId)];
+  return {
+    lastLanFlapPushMs: slot?.lastLanFlapPushMs ?? null,
+    lastShortRebootPushMs: slot?.lastShortRebootPushMs ?? null,
+  };
+}
+
+/** 送った時刻だけ足す。他の稼働記録は残す。 */
+export function markStaffLinkPushV1(
+  siteId: string,
+  kind: "lan" | "reboot",
+  nowMs: number
+): void {
+  const state = loadState();
+  const slot = slotOf(state, canonicalOpsSiteKeyV1(siteId));
+  if (kind === "lan") slot.lastLanFlapPushMs = nowMs;
+  else slot.lastShortRebootPushMs = nowMs;
+  saveState(state);
 }
