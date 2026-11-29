@@ -1,0 +1,286 @@
+/* 社内の顧客ログインと引き渡しシート
+   白地にネイビー。お客様画面では使わない */
+
+.cls-card {
+  margin: 16px;
+  padding: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #1e3a8a;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(30, 58, 138, 0.08);
+}
+
+.cls-card h2,
+.cls-card h3 {
+  margin: 0 0 8px;
+  color: #1e3a8a;
+}
+
+.cls-lead,
+.cls-note,
+.cls-status {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+
+.cls-note,
+.cls-status {
+  color: #475569;
+}
+
+.cls-issued {
+  margin: 0 0 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #1e3a8a;
+  border-radius: 14px;
+}
+
+.cls-secret {
+  display: block;
+  margin-top: 6px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+.cls-accounts {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.cls-account {
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #1e3a8a;
+  border-radius: 14px;
+}
+
+.cls-account strong {
+  display: block;
+  font-size: 18px;
+}
+
+.cls-meta {
+  margin: 4px 0 10px;
+  color: #475569;
+}
+
+.cls-row-actions,
+.cls-actions,
+.cls-family {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cls-family {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px dashed #1e3a8a;
+  border-radius: 14px;
+  align-items: end;
+}
+
+.cls-family label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+  min-width: 180px;
+  flex: 1;
+}
+
+.cls-family input {
+  min-height: 56px;
+  padding: 0 12px;
+  border: 1px solid #1e3a8a;
+  border-radius: 12px;
+  font-size: 16px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.cls-btn {
+  min-height: 56px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 14px;
+  color: #ffffff;
+  background: #1e3a8a;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cls-btn-green {
+  background: #16a34a;
+}
+
+.cls-btn-gray {
+  background: #64748b;
+}
+
+.cls-btn-alert {
+  background: #ea580c;
+}
+
+.cls-btn:disabled {
+  background: #cbd5e1;
+  color: #475569;
+  cursor: not-allowed;
+}
+
+.cls-sheet {
+  margin-top: 8px;
+  padding: 18px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #1e3a8a;
+  border-radius: 12px;
+}
+
+.cls-sheet-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 3px solid #1e3a8a;
+}
+
+.cls-sheet-head img {
+  width: 56px;
+  height: 56px;
+}
+
+.cls-kicker {
+  margin: 0;
+  color: #1e3a8a;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.cls-sheet h2 {
+  margin: 2px 0 0;
+  font-size: 22px;
+  color: #0f172a;
+}
+
+.cls-facts {
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+}
+
+.cls-facts th,
+.cls-facts td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+
+.cls-facts th {
+  width: 8.5em;
+  color: #1e3a8a;
+}
+
+.cls-url {
+  font-weight: 800;
+  color: #1e3a8a;
+  word-break: break-all;
+}
+
+.cls-qr {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin: 8px 0 14px;
+}
+
+.cls-qr svg {
+  width: 168px;
+  height: 168px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.cls-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cls-step {
+  margin: 0;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 12px;
+}
+
+.cls-step h3 {
+  margin-bottom: 8px;
+}
+
+.cls-step ol {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.cls-step li {
+  margin: 4px 0;
+}
+
+.cls-support {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 2px solid #1e3a8a;
+}
+
+@media (max-width: 720px) {
+  .cls-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .cls-btn,
+  .cls-family button {
+    width: 100%;
+  }
+}
+
+@media print {
+  body.cls-printing > *:not(.cls-card) {
+    display: none !important;
+  }
+
+  body.cls-printing {
+    background: #ffffff !important;
+  }
+
+  body.cls-printing .cls-card {
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  body.cls-printing .cls-noprint,
+  body.cls-printing .cls-tools {
+    display: none !important;
+  }
+
+  body.cls-printing .cls-sheet {
+    border: none;
+    margin: 0;
+  }
+
+  body.cls-printing .cls-steps {
+    grid-template-columns: 1fr 1fr;
+  }
+}

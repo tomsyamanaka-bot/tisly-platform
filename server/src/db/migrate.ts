@@ -1818,6 +1818,13 @@ function migratePhase421(database: Database.Database): void {
     "CREATE INDEX IF NOT EXISTS idx_device_timeline_device ON device_timeline(device_id, created_at)"
   );
   migrateCustomerUsersPwaRoles461(database);
+  /* メモ名だけ足す。既存の認証列は触らない */
+  addColumnsIfMissing(database, "customer_users", [
+    {
+      name: "display_name",
+      ddl: "ALTER TABLE customer_users ADD COLUMN display_name TEXT",
+    },
+  ]);
   seedPwaRoleDemoUsers(database);
   migratePhase481(database);
   migratePhase501(database);

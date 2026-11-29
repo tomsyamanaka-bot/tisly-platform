@@ -2649,3 +2649,39 @@ export const MOCK_LAN_FLAP_ITEMS: KnowledgeItem[] = [
     ].join("\n"),
   },
 ];
+
+export const CUSTOMER_HANDOVER_KNOWLEDGE_TITLES = [
+  "【顧客運用DX】社内/app 顧客パスワード再発行・家族アカウント追加・引き渡しシート仕様",
+] as const;
+
+/** 顧客ログイン再発行と引き渡し（末尾追記） */
+export const MOCK_CUSTOMER_HANDOVER_ITEMS: KnowledgeItem[] = [
+  {
+    id: "kn-seed-customer-handover-login-001",
+    title: CUSTOMER_HANDOVER_KNOWLEDGE_TITLES[0],
+    summary: [
+      "社内の /app だけで、選択中物件の顧客パスワード再発行と家族アカウント追加ができる。",
+      "平文は発行した応答の一度だけ。入口URLは https://tisly.jp/customer 固定。",
+      "お客様画面には管理機能を出さない。既存のログインはそのまま残す。",
+    ].join(""),
+    genre: "IOT関連",
+    tags: [
+      "#顧客管理",
+      "#パスワード再発行",
+      "#家族アカウント",
+      "#引き渡しシート",
+      "#3点認証",
+      "#TiSLY_Core",
+    ],
+    pdf_url: null,
+    createdAt: "2026-11-29T06:00:00.000Z",
+    body: [
+      "社内 Security の物件選択に連動する。",
+      "お客様の /customer には出さない。",
+      "平文は発行応答の一度だけ。",
+      "QRとURLは https://tisly.jp/customer 。",
+      "クエリは付けない。",
+      "主契約者の最後の1件は削除しない。",
+    ].join("\n"),
+  },
+];

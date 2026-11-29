@@ -40,6 +40,13 @@ import {
   resetCustomerUserPasswordAdminV1,
   updateCustomerAccountAdminV1,
 } from "../../shared/customer/customer-account-admin-v1.js";
+import {
+  addFamilyHandoverAccountV1,
+  deleteHandoverAccountV1,
+  listHandoverAccountsV1,
+  reissueHandoverPasswordV1,
+  setHandoverAccountStatusV1,
+} from "../../shared/customer/customer-handover-accounts-v1.js";
 import { isInternalOpsCustomerV1 } from "../../tenant/customer-enabled-modules-v1.js";
 
 export const customerPortalV1Router = Router();
@@ -378,6 +385,108 @@ customerPortalV1Router.post(
       res.status(201).json({ status: "ok", user });
     } catch (e) {
       res.status(400).json({ status: "error", error: (e as Error).message });
+    }
+  }
+);
+
+function handoverError(res: Response, error: unknown): void {
+  const message = error instanceof Error ? error.message : "失敗しました";
+  res.status(400).json({ status: "error", error: message });
+}
+
+/** 社内だけ。平文は発行応答の一度だけ */
+customerPortalV1Router.get(
+  "/admin/handover/:customerCode",
+  requireAuth("admin"),
+  (req: AuthedRequest, res) => {
+    if (!assertInternalOpsAdmin(req, res)) return;
+    try {
+      const directory = listHandoverAccountsV1(
+        String(req.params.customerCode)
+      );
+      res.json({ status: "ok", ...directory });
+    } catch (error) {
+      handoverError(res, error);
+    }
+  }
+);
+
+customerPortalV1Router.post(
+  "/admin/handover/:customerCode/reissue",
+  requireAuth("admin"),
+  (req: AuthedRequest, res) => {
+    if (!assertInternalOpsAdmin(req, res)) return;
+    try {
+      const body = req.body ?? {};
+      const issued = reissueHandoverPasswordV1({
+        customerCode: String(req.params.customerCode),
+        username: String(body.username ?? ""),
+        password: body.password ? String(body.password) : undefined,
+        actorLabel: req.admin?.username ?? "handover-sheet",
+      });
+      res.json({ status: "ok", ...issued });
+    } catch (error) {
+      handoverError(res, error);
+    }
+  }
+);
+
+customerPortalV1Router.post(
+  "/admin/handover/:customerCode/family",
+  requireAuth("admin"),
+  (req: AuthedRequest, res) => {
+    if (!assertInternalOpsAdmin(req, res)) return;
+    try {
+      const body = req.body ?? {};
+      const issued = addFamilyHandoverAccountV1({
+        customerCode: String(req.params.customerCode),
+        username: String(body.username ?? ""),
+        displayName: String(body.displayName ?? ""),
+        password: body.password ? String(body.password) : undefined,
+        actorLabel: req.admin?.username ?? "handover-sheet",
+      });
+      res.status(201).json({ status: "ok", ...issued });
+    } catch (error) {
+      handoverError(res, error);
+    }
+  }
+);
+
+customerPortalV1Router.patch(
+  "/admin/handover/:customerCode/users/:username",
+  requireAuth("admin"),
+  (req: AuthedRequest, res) => {
+    if (!assertInternalOpsAdmin(req, res)) return;
+    try {
+      const body = req.body ?? {};
+      const status = body.status === "suspended" ? "suspended" : "active";
+      const account = setHandoverAccountStatusV1({
+        customerCode: String(req.params.customerCode),
+        username: String(req.params.username),
+        status,
+        actorLabel: req.admin?.username ?? "handover-sheet",
+      });
+      res.json({ status: "ok", account });
+    } catch (error) {
+      handoverError(res, error);
+    }
+  }
+);
+
+customerPortalV1Router.delete(
+  "/admin/handover/:customerCode/users/:username",
+  requireAuth("admin"),
+  (req: AuthedRequest, res) => {
+    if (!assertInternalOpsAdmin(req, res)) return;
+    try {
+      const result = deleteHandoverAccountV1({
+        customerCode: String(req.params.customerCode),
+        username: String(req.params.username),
+        actorLabel: req.admin?.username ?? "handover-sheet",
+      });
+      res.json({ status: "ok", ...result });
+    } catch (error) {
+      handoverError(res, error);
     }
   }
 );
