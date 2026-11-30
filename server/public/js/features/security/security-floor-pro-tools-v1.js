@@ -22,6 +22,7 @@ import {
   getSelectedSiteId,
   onPropertyScopeChange,
 } from "../../shared/property-scope-v1.js";
+import { pinStaffShellyCard } from "./staff-shelly-card-v1.js?v=2622";
 
 const HOME_API = "/api/home/v1";
 
@@ -150,12 +151,9 @@ function setHomeSite(securitySiteId, opts = {}) {
 }
 
 function applyToyoshimaOptionalModuleVisibility() {
+  /* 状態や機器構成を見ずに、社内の1枚を開く */
+  pinStaffShellyCard();
   const hide = isToyoshimaHomeSite(currentHomeSiteId);
-  const link = $("sf-shelly-link");
-  if (link) {
-    link.hidden = false;
-    link.removeAttribute("aria-hidden");
-  }
   const intercom = $("sf-intercom-link");
   if (intercom) {
     intercom.hidden = hide;

@@ -13,8 +13,9 @@
 // 振込先の枠を白地と紺で残す。v2613。
 // 社内の顧客ログイン再発行は v2615。
 // 一覧をモーダルへ畳んだのは v2616。
+// 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2621-shelly-staff-reboot";
+const SW_VERSION = "tisly-pwa-v2622-shelly-every-site";
 /* tisly-pwa-v2620-chatter-protect */
 /* tisly-pwa-v2617-shelly-site-split */
 /* tisly-pwa-v2616-customer-login-modal */

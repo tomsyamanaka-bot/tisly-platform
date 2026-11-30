@@ -3069,6 +3069,23 @@ body.sf-customer #sf-staff-notify {
   cursor: not-allowed;
 }
 
+/* 社内は物件の状態に関係なく、この1枚を出す */
+body.sf-soc:not(.sf-customer) #sf-shelly-host,
+body.sf-soc:not(.sf-customer) #sf-shelly-link {
+  display: block !important;
+  visibility: visible !important;
+}
+
+body.sf-soc:not(.sf-customer) #sf-shelly-link > summary {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  color: #1e3a8a;
+  font-size: 1.05rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 body.sf-customer #sf-shelly-host,
 body.sf-customer #sf-shelly-link,
 body.sf-customer #sf-infra-care {

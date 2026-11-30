@@ -677,7 +677,7 @@ describe("infra-care backup ssl shelly", () => {
     assert.ok(shellyAt > 0 && shellAt > shellyAt);
     assert.doesNotMatch(html, /電源フェイルセーフ設定/);
     assert.doesNotMatch(css, /#sf-shelly-link/);
-    assert.match(operator, /link\.hidden = false/);
+    assert.match(operator, /pinStaffShellyCard\(/);
     const sites = [
       ["SEC-JP-ITABASHI-LIVE", "HOME-JP-ITABASHI-LIVE"],
       ["TOMS001", "HOME-JP-ITABASHI-LIVE"],

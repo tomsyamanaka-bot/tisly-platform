@@ -32,7 +32,8 @@ import {
   resolveOperatorSiteIdV1,
 } from "./security-floor-fallback-v1.js";
 import { refreshSecurityRemoteConfigV1 } from "./security-floor-remote-config-v1.js";
-import { refreshSecurityProToolsSiteV1 } from "./security-floor-pro-tools-v1.js?v=2618";
+import { refreshSecurityProToolsSiteV1 } from "./security-floor-pro-tools-v1.js?v=2622";
+import { pinStaffShellyCard } from "./staff-shelly-card-v1.js?v=2622";
 import {
   hideToyoshimaDashboard,
   isToyoshimaSecuritySite,
@@ -298,11 +299,8 @@ function applyOptionalModuleVisibility(isToyoshima) {
     intercom.hidden = hide;
     intercom.setAttribute("aria-hidden", hide ? "true" : "false");
   }
-  const link = $("sf-shelly-link");
-  if (link) {
-    link.hidden = false;
-    link.removeAttribute("aria-hidden");
-  }
+  /* アーカイブやオフラインでも、カードは1枚開く */
+  pinStaffShellyCard();
 }
 
 function applySiteLayout(force = false) {
