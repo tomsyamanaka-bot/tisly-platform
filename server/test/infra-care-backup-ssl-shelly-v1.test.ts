@@ -44,7 +44,8 @@ const { classifyStaffEventClassV1 } = await import(
 const {
   SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1,
   SHELLY_FAILSAFE_MAX_RETRIES_V1,
-  buildShellyCloudOffTimerBodyV1,
+  buildShellyCloudSwitchBodyV1,
+  buildShellyCloudSwitchRequestUrlV1,
   canonicalShellySiteIdV1,
   explainShellyCloudRelayResponseV1,
   getHomeShellyFailsafeV1,
@@ -60,6 +61,9 @@ const {
   shellyHeartbeatGapDueV1,
   updateHomeShellyFailsafeV1,
 } = await import("../src/home/home-shelly-failsafe-v1.js");
+const { listSystemLogsV1 } = await import(
+  "../src/home/home-system-log-v1.js"
+);
 const {
   SHELLY_CUSTOMER_BLOCK_MESSAGE_V1,
   shellyColdRebootBlockedReasonV1,
@@ -68,6 +72,45 @@ const {
 
 const SITE = "HOME-INFRA-CARE-TEST";
 const DAY = 24 * 60 * 60 * 1000;
+const SWITCH_PATH = "/v2/devices/api/set/switch";
+
+function switchUrl(authKey: string): string {
+  return (
+    "https://shelly-46-eu.shelly.cloud" +
+    SWITCH_PATH +
+    "?auth_key=" +
+    encodeURIComponent(authKey)
+  );
+}
+
+function assertSwitchJson(
+  body: string,
+  deviceId: string,
+  channel: number
+): void {
+  const payload = JSON.parse(body) as {
+    id?: unknown;
+    channel?: unknown;
+    on?: unknown;
+    toggle_after?: unknown;
+    auth_key?: unknown;
+    turn?: unknown;
+    timer?: unknown;
+  };
+  assert.equal(payload.id, deviceId);
+  assert.equal(payload.on, false);
+  assert.equal(payload.toggle_after, 5);
+  assert.equal(typeof payload.toggle_after, "number");
+  assert.equal(payload.channel, channel);
+  assert.equal(typeof payload.channel, "number");
+  assert.equal(payload.auth_key, undefined);
+  assert.equal(payload.turn, undefined);
+  assert.equal(payload.timer, undefined);
+  assert.match(body, /"on":false/);
+  assert.match(body, /"toggle_after":5/);
+  assert.doesNotMatch(body, /"toggle_after":"/);
+  assert.doesNotMatch(body, /"channel":"/);
+}
 
 function resetShelly(): void {
   setShellyCloudFetchForTestV1(null);
@@ -158,7 +201,7 @@ describe("infra-care backup ssl shelly", () => {
     );
   });
 
-  it("sends turn=off timer=5 and enforces 30 min lock and 2 retries", async () => {
+  it("sends v2 switch off with toggle_after 5 and keeps the lock", async () => {
     assert.equal(SHELLY_FAILSAFE_MAX_RETRIES_V1, 2);
     assert.equal(shellyAutoRebootLockMsV1(15), 30 * 60 * 1000);
     assert.equal(shellyHeartbeatGapDueV1(10 * 60 * 1000), false);
@@ -167,13 +210,16 @@ describe("infra-care backup ssl shelly", () => {
       true
     );
     const secret = "infra-care-secret-value";
-    const body = buildShellyCloudOffTimerBodyV1({
-      authKey: secret,
+    const body = buildShellyCloudSwitchBodyV1({
       deviceId: "device-1",
       channel: 0,
     });
-    assert.match(body, /turn=off/);
-    assert.match(body, /timer=5/);
+    assertSwitchJson(body, "device-1", 0);
+    const channelTwo = buildShellyCloudSwitchBodyV1({
+      deviceId: "device-1",
+      channel: 2,
+    });
+    assertSwitchJson(channelTwo, "device-1", 2);
     const saved = updateHomeShellyFailsafeV1(SITE, {
       shellyEnabled: true,
       shellyServerUri: "https://shelly-46-eu.shelly.cloud",
@@ -188,10 +234,24 @@ describe("infra-care backup ssl shelly", () => {
     assert.equal(masked.shellyLinked, true);
     assert.doesNotMatch(JSON.stringify(masked), new RegExp(secret));
 
-    const calls: string[] = [];
-    setShellyCloudFetchForTestV1(async (_url, init) => {
-      calls.push(init.body);
-      return { ok: true, status: 200 };
+    const calls: Array<{
+      url: string;
+      body: string;
+      method: string;
+      contentType: string;
+    }> = [];
+    setShellyCloudFetchForTestV1(async (url, init) => {
+      calls.push({
+        url,
+        body: init.body,
+        method: init.method,
+        contentType: init.headers["Content-Type"] || "",
+      });
+      return {
+        ok: true,
+        status: 200,
+        bodyText: JSON.stringify({ isok: true }),
+      };
     });
     const unlinked = await runShellyColdPowerCycleFromConfigV1({
       siteId: "HOME-INFRA-CARE-EMPTY",
@@ -206,8 +266,11 @@ describe("infra-care backup ssl shelly", () => {
     });
     assert.equal(locked.triggered, true);
     assert.equal(calls.length, 1);
-    assert.match(calls[0] || "", /turn=off/);
-    assert.match(calls[0] || "", /timer=5/);
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.contentType, "application/json");
+    assert.equal(calls[0]?.url, switchUrl(secret));
+    assertSwitchJson(calls[0]?.body || "", "device-1", 0);
+    assert.doesNotMatch(calls[0]?.body || "", new RegExp(secret));
     assert.equal(locked.result?.dryRun, false);
     assert.equal(locked.result?.message, SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1);
     assert.doesNotMatch(locked.result?.message || "", new RegExp(secret));
@@ -260,7 +323,7 @@ describe("infra-care backup ssl shelly", () => {
     const target = resolveShellyCloudControlV1(saved);
     assert.equal(
       target?.url,
-      "https://shelly-46-eu.shelly.cloud/device/relay/control"
+      "https://shelly-46-eu.shelly.cloud" + SWITCH_PATH
     );
     assert.equal(
       resolveShellyCloudControlV1({
@@ -268,7 +331,17 @@ describe("infra-care backup ssl shelly", () => {
         shellyServerUri:
           "https://shelly-46-eu.shelly.cloud/device/relay/control/ ",
       })?.url,
-      "https://shelly-46-eu.shelly.cloud/device/relay/control"
+      "https://shelly-46-eu.shelly.cloud" + SWITCH_PATH
+    );
+    assert.equal(
+      buildShellyCloudSwitchRequestUrlV1(
+        "https://shelly-46-eu.shelly.cloud/device/relay/control/ ",
+        "a+b/c=&"
+      ),
+      "https://shelly-46-eu.shelly.cloud" +
+        SWITCH_PATH +
+        "?auth_key=" +
+        encodeURIComponent("a+b/c=&")
     );
     const calls: string[] = [];
     setShellyCloudFetchForTestV1(async (url, init) => {
@@ -280,10 +353,15 @@ describe("infra-care backup ssl shelly", () => {
     });
     assert.equal(sent.ok, true);
     assert.equal(sent.dryRun, false);
-    assert.match(calls[0] || "", /\/device\/relay\/control\n/);
+    assert.match(calls[0] || "", /\/v2\/devices\/api\/set\/switch\?/);
+    assert.match(calls[0] || "", /auth_key=uri-secret/);
+    assert.doesNotMatch(calls[0] || "", /relay\/control/);
     assert.doesNotMatch(calls[0] || "", /cloud\/ ,/);
-    assert.match(calls[0] || "", /turn=off/);
-    assert.match(calls[0] || "", /timer=5/);
+    assertSwitchJson(
+      (calls[0] || "").split("\n").slice(1).join("\n"),
+      "device-uri",
+      0
+    );
   });
 
   it("does not post when Shelly integration is OFF", async () => {
@@ -371,54 +449,60 @@ describe("infra-care backup ssl shelly", () => {
     const prevMode = process.env.SHELLY_MODE;
     const prevDry = process.env.SHELLY_DRY_RUN;
     const originalFetch = globalThis.fetch;
-    const calls: Array<{ url: string; body: string }> = [];
-    try {
-      process.env.NODE_ENV = "production";
-      process.env.SHELLY_MODE = "mock";
-      process.env.SHELLY_DRY_RUN = "1";
-      assert.equal(
-        shellyCloudRelayIsDryRunV1({
-          nodeEnv: "production",
-          hasTestFetcher: false,
-          shellyDryRunEnv: "1",
-        }),
-        false
-      );
-      setShellyCloudFetchForTestV1(null);
-      updateHomeShellyFailsafeV1(SITE, {
-        shellyEnabled: true,
-        shellyServerUri: "https://shelly-46-eu.shelly.cloud/,",
-        shellyDeviceId: "device-live",
-        shellyChannel: 0,
-        shellyAuthKey: "live-secret",
-        lastAutoRebootAt: null,
-        autoKickCount: 0,
-      });
-      globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({
-          url: String(url),
-          body: String(init?.body ?? ""),
+      const calls: Array<{
+        url: string;
+        body: string;
+        method: string;
+        contentType: string;
+      }> = [];
+      try {
+        process.env.NODE_ENV = "production";
+        process.env.SHELLY_MODE = "mock";
+        process.env.SHELLY_DRY_RUN = "1";
+        assert.equal(
+          shellyCloudRelayIsDryRunV1({
+            nodeEnv: "production",
+            hasTestFetcher: false,
+            shellyDryRunEnv: "1",
+          }),
+          false
+        );
+        setShellyCloudFetchForTestV1(null);
+        updateHomeShellyFailsafeV1(SITE, {
+          shellyEnabled: true,
+          shellyServerUri: "https://shelly-46-eu.shelly.cloud/,",
+          shellyDeviceId: "device-live",
+          shellyChannel: 1,
+          shellyAuthKey: "live-secret",
+          lastAutoRebootAt: null,
+          autoKickCount: 0,
         });
-        return new Response(JSON.stringify({ isok: true }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
+        globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+          const headers = new Headers(init?.headers);
+          calls.push({
+            url: String(url),
+            body: String(init?.body ?? ""),
+            method: String(init?.method || ""),
+            contentType: headers.get("content-type") || "",
+          });
+          return new Response(JSON.stringify({ isok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }) as typeof fetch;
+        const sent = await runShellyColdPowerCycleFromConfigV1({
+          siteId: SITE,
         });
-      }) as typeof fetch;
-      const sent = await runShellyColdPowerCycleFromConfigV1({
-        siteId: SITE,
-      });
-      assert.equal(sent.ok, true);
-      assert.equal(sent.dryRun, false);
-      assert.equal(sent.message, SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1);
-      assert.equal(
-        calls[0]?.url,
-        "https://shelly-46-eu.shelly.cloud/device/relay/control"
-      );
-      assert.match(calls[0]?.body || "", /turn=off/);
-      assert.match(calls[0]?.body || "", /timer=5/);
-      assert.match(calls[0]?.body || "", /id=device-live/);
-      assert.doesNotMatch(sent.message, /dry-run/);
-      assert.doesNotMatch(sent.message, /live-secret/);
+        assert.equal(sent.ok, true);
+        assert.equal(sent.dryRun, false);
+        assert.equal(sent.message, SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1);
+        assert.equal(calls[0]?.method, "POST");
+        assert.equal(calls[0]?.contentType, "application/json");
+        assert.equal(calls[0]?.url, switchUrl("live-secret"));
+        assertSwitchJson(calls[0]?.body || "", "device-live", 1);
+        assert.doesNotMatch(calls[0]?.body || "", /live-secret/);
+        assert.doesNotMatch(sent.message, /dry-run/);
+        assert.doesNotMatch(sent.message, /live-secret/);
     } finally {
       globalThis.fetch = originalFetch;
       process.env.NODE_ENV = prevEnv;
@@ -449,6 +533,66 @@ describe("infra-care backup ssl shelly", () => {
       })
     );
     assert.match(missing.message, /デバイスIDが見つかりません/);
+    const offline = explainShellyCloudRelayResponseV1(
+      400,
+      JSON.stringify({
+        error: "DEVICE_OFFLINE",
+        data: { messages: ["The device is offline"] },
+      })
+    );
+    assert.equal(offline.ok, false);
+    assert.match(offline.message, /デバイスがオフラインです/);
+    assert.match(offline.message, /Shellyへの送信に失敗しました/);
+  });
+
+  it("puts the cloud error on the toast text and the system log", async () => {
+    const secret = "err-secret-value";
+    updateHomeShellyFailsafeV1(SITE, {
+      shellyEnabled: true,
+      shellyServerUri: "https://shelly-46-eu.shelly.cloud",
+      shellyDeviceId: "device-err",
+      shellyChannel: 0,
+      shellyAuthKey: secret,
+      lastAutoRebootAt: null,
+    });
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args.map((item) => String(item)).join(" "));
+    };
+    try {
+      setShellyCloudFetchForTestV1(async (url, init) => {
+        assert.equal(url, switchUrl(secret));
+        assert.equal(init.method, "POST");
+        assert.equal(init.headers["Content-Type"], "application/json");
+        assertSwitchJson(init.body, "device-err", 0);
+        return {
+          ok: false,
+          status: 401,
+          bodyText: JSON.stringify({
+            isok: false,
+            errors: { invalid_key: "auth_key=err-secret-value rejected" },
+          }),
+        };
+      });
+      const sent = await runShellyColdPowerCycleFromConfigV1({
+        siteId: SITE,
+      });
+      assert.equal(sent.ok, false);
+      assert.match(sent.message, /認証キーが正しくありません/);
+      assert.doesNotMatch(sent.message, /err-secret-value/);
+      const logged = errors.join("\n");
+      assert.match(logged, /5秒再起動に失敗/);
+      assert.match(logged, /認証キーが正しくありません/);
+      assert.doesNotMatch(logged, /err-secret-value/);
+      const rows = listSystemLogsV1({ siteId: SITE, limit: 5 });
+      assert.match(rows[0]?.message || "", /認証キーが正しくありません/);
+      assert.equal(rows[0]?.detail?.ok, false);
+      assert.match(String(rows[0]?.detail?.error || ""), /認証キー/);
+      assert.doesNotMatch(JSON.stringify(rows[0]?.detail), /err-secret-value/);
+    } finally {
+      console.error = original;
+    }
   });
 
   it("keeps backup and shelly controls off the customer screen", () => {

@@ -588,7 +588,65 @@ function shellyAuthFromEnvV1(): string {
   ).trim();
 }
 
-/** Cloud の relay/control 宛先。キーが無ければ null */
+/** Gen3 向け Cloud API v2 の switch パス */
+export const SHELLY_CLOUD_SWITCH_PATH_V1 =
+  "/v2/devices/api/set/switch";
+
+/**
+ * 旧 relay/control が URI に残っていても外す。
+ * v2 の switch パス自体も一度外してから
+ * 同じパスを二重に足さない。
+ */
+function stripShellyControlPathV1(pathname: string): string {
+  let path = String(pathname || "").replace(/\/+$/, "");
+  path = path.replace(/\/device\/relay\/control$/i, "");
+  path = path.replace(/\/v2\/devices\/api\/set\/switch$/i, "");
+  if (path === "/") path = "";
+  return path;
+}
+
+/**
+ * サーバURIから v2 の switch 宛先を作る。
+ * プロトコルが http(s) 以外なら null。
+ * クエリはここでは付けない。
+ */
+export function shellyCloudSwitchEndpointV1(
+  serverUri: string
+): string | null {
+  const server = sanitizeShellyServerUriV1(serverUri);
+  if (!server) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(server);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+  const path = stripShellyControlPathV1(parsed.pathname);
+  return `${parsed.origin}${path}${SHELLY_CLOUD_SWITCH_PATH_V1}`;
+}
+
+/**
+ * 認証キーはクエリの auth_key だけに載せる。
+ * JSON 本文へは入れない。送信の直前に
+ * encodeURIComponent で一度だけ符号化する。
+ */
+export function buildShellyCloudSwitchRequestUrlV1(
+  serverOrEndpoint: string,
+  authKey: string
+): string | null {
+  const endpoint = shellyCloudSwitchEndpointV1(serverOrEndpoint);
+  const key = String(authKey || "").trim();
+  if (!endpoint || !key) return null;
+  return `${endpoint}?auth_key=${encodeURIComponent(key)}`;
+}
+
+/**
+ * Cloud v2 の switch 宛先。鍵が無ければ null。
+ * 保存URIが旧 relay/control でも v2 へ直す。
+ */
 export function resolveShellyCloudControlV1(
   cfg: HomeShellyFailsafeConfigV1
 ): ShellyCloudTargetV1 | null {
@@ -598,12 +656,9 @@ export function resolveShellyCloudControlV1(
   );
   const authKey = (cfg.shellyAuthKey || shellyAuthFromEnvV1()).trim();
   if (!deviceId || !server || !authKey) return null;
-  const base = server.replace(/\/$/, "");
-  const url = /\/device\/relay\/control$/i.test(base)
-    ? base
-    : `${base}/device/relay/control`;
+  const endpoint = shellyCloudSwitchEndpointV1(server);
   return {
-    url,
+    url: endpoint || server,
     deviceId,
     channel: clampChannel(cfg.shellyChannel),
     authKey,
@@ -616,6 +671,20 @@ function redactShellySecretTextV1(raw: string): string {
     .replace(/Bearer\s+\S+/gi, "Bearer ****");
 }
 
+/** v2 の data.messages から読める失敗文を取る */
+function shellyCloudMessageTextV1(
+  payload: Record<string, unknown> | null
+): string {
+  const data = payload?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "";
+  const messages = (data as { messages?: unknown }).messages;
+  if (!Array.isArray(messages)) return "";
+  const first = messages.find(
+    (item) => typeof item === "string" && item.trim()
+  );
+  return typeof first === "string" ? first.trim() : "";
+}
+
 /** クラウド応答の理由を短い日本語にする */
 export function shellyCloudErrorReasonV1(
   payload: Record<string, unknown> | null,
@@ -625,7 +694,7 @@ export function shellyCloudErrorReasonV1(
   const errors = payload?.errors;
   if (typeof errors === "string" && errors.trim()) {
     text = errors;
-  } else if (errors && typeof errors === "object") {
+  } else if (errors && typeof errors === "object" && !Array.isArray(errors)) {
     const entries = Object.entries(errors as Record<string, unknown>);
     if (entries.length) {
       const [key, val] = entries[0];
@@ -634,9 +703,14 @@ export function shellyCloudErrorReasonV1(
   } else if (typeof payload?.error === "string" && payload.error.trim()) {
     text = payload.error;
   }
-  const low = text.toLowerCase();
+  const readable = shellyCloudMessageTextV1(payload);
+  const code = typeof payload?.error === "string" ? payload.error : "";
+  const low = `${code} ${text} ${readable}`.toLowerCase();
   if (/auth|token|unauthor|forbidden|invalid_key/.test(low)) {
     return "認証キーが正しくありません";
+  }
+  if (/device_offline|\boffline\b/.test(low)) {
+    return "デバイスがオフラインです";
   }
   if (/device.?not.?found|not_found|unknown device|no device/.test(low)) {
     return "デバイスIDが見つかりません";
@@ -647,6 +721,7 @@ export function shellyCloudErrorReasonV1(
   if (/timeout|timed out|abort/.test(low)) {
     return "通信がタイムアウトしました";
   }
+  if (readable) text = readable;
   const clipped = redactShellySecretTextV1(text)
     .replace(/\s+/g, " ")
     .trim()
@@ -655,8 +730,9 @@ export function shellyCloudErrorReasonV1(
 }
 
 /**
- * Shelly Cloud の応答を社内向け文言にする。
- * isok が false なら HTTP 成功でも失敗。
+ * クラウド応答を社内向けの文言にする。
+ * isok が false、または error があるときは
+ * HTTP 成功でも失敗として理由を返す。
  */
 export function explainShellyCloudRelayResponseV1(
   status: number,
@@ -674,6 +750,16 @@ export function explainShellyCloudRelayResponseV1(
   }
   if (payload && payload.isok === false) {
     const reason = shellyCloudErrorReasonV1(payload, raw || `HTTP ${status}`);
+    return {
+      ok: false,
+      dryRun: false,
+      message: `Shellyへの送信に失敗しました（${reason}）`,
+    };
+  }
+  const errorCode =
+    payload && typeof payload.error === "string" ? payload.error.trim() : "";
+  if (errorCode) {
+    const reason = shellyCloudErrorReasonV1(payload, errorCode);
     return {
       ok: false,
       dryRun: false,
@@ -707,71 +793,115 @@ function shellyTransportFailureMessageV1(err: unknown): string {
   return "Shellyへの送信に失敗しました（通信できませんでした）";
 }
 
-/** turn=off&timer=5 のフォーム本文 */
+/**
+ * Gen3 は旧 timer を見ないため、
+ * on は false、toggle_after は数値の 5。
+ * channel も数値。未設定のときは 0。
+ */
+export function buildShellyCloudSwitchBodyV1(input: {
+  deviceId: string;
+  channel: number;
+}): string {
+  const payload = {
+    id: String(input.deviceId || "").trim(),
+    channel: clampChannel(input.channel),
+    on: false,
+    toggle_after: SHELLY_FAILSAFE_OFF_SEC_V1,
+  };
+  return JSON.stringify(payload);
+}
+
+/**
+ * 互換名。本文は v2 の JSON だけで、
+ * 認証キーはクエリ側に残し本文へ入れない。
+ */
 export function buildShellyCloudOffTimerBodyV1(input: {
   authKey: string;
   deviceId: string;
   channel: number;
 }): string {
-  return new URLSearchParams({
-    auth_key: input.authKey,
-    id: input.deviceId,
-    channel: String(clampChannel(input.channel)),
-    turn: "off",
-    timer: "5",
-  }).toString();
+  void input.authKey;
+  return buildShellyCloudSwitchBodyV1({
+    deviceId: input.deviceId,
+    channel: input.channel,
+  });
+}
+
+/**
+ * 失敗理由をプロセスログへ出す。
+ * 認証キーの生値はマスクしてから書く。
+ */
+function logShellyCloudFailureV1(
+  message: string,
+  status?: number
+): void {
+  const safe = redactShellySecretTextV1(message)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+  const code = status == null ? "-" : String(status);
+  console.error(
+    `[shelly-cloud] 5秒再起動に失敗 status=${code} ${safe}`
+  );
+}
+
+function shellyCloudResultOrLogV1(
+  result: { ok: boolean; message: string; dryRun: boolean },
+  status?: number
+): { ok: boolean; message: string; dryRun: boolean } {
+  if (!result.ok) logShellyCloudFailureV1(result.message, status);
+  return result;
 }
 
 async function postShellyCloudOffTimerV1(
   target: ShellyCloudTargetV1
 ): Promise<{ ok: boolean; message: string; dryRun?: boolean }> {
-  const body = buildShellyCloudOffTimerBodyV1(target);
+  const body = buildShellyCloudSwitchBodyV1({
+    deviceId: target.deviceId,
+    channel: target.channel,
+  });
   const init = {
     method: "POST",
     headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Type": "application/json",
     },
     body,
   };
-  let targetUrl = target.url;
-  try {
-    const parsed = new URL(targetUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return {
-        ok: false,
-        dryRun: false,
-        message: "サーバURIの形式が正しくありません",
-      };
-    }
-    targetUrl = parsed.toString().replace(/\/$/, "");
-    if (!/\/device\/relay\/control$/i.test(parsed.pathname)) {
-      targetUrl = `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}/device/relay/control`;
-    }
-  } catch {
-    return {
+  const targetUrl = buildShellyCloudSwitchRequestUrlV1(
+    target.url,
+    target.authKey
+  );
+  if (!targetUrl) {
+    return shellyCloudResultOrLogV1({
       ok: false,
       dryRun: false,
       message: "サーバURIの形式が正しくありません",
-    };
+    });
   }
   if (cloudFetchForTest) {
     const res = await cloudFetchForTest(targetUrl, init);
     if (typeof res.bodyText === "string") {
-      return explainShellyCloudRelayResponseV1(res.status, res.bodyText);
+      return shellyCloudResultOrLogV1(
+        explainShellyCloudRelayResponseV1(res.status, res.bodyText),
+        res.status
+      );
     }
-    return {
-      ok: res.ok,
-      dryRun: false,
-      message: res.ok
-        ? SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1
-        : "Shellyへの送信に失敗しました（HTTP応答が失敗です）",
-    };
+    return shellyCloudResultOrLogV1(
+      {
+        ok: res.ok,
+        dryRun: false,
+        message: res.ok
+          ? SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1
+          : "Shellyへの送信に失敗しました（HTTP応答が失敗です）",
+      },
+      res.status
+    );
   }
   if (shellyCloudRelayIsDryRunV1()) {
     return {
       ok: true,
       dryRun: true,
-      message: "dry-run: turn=off&timer=5",
+      message: "dry-run: on=false toggle_after=5",
     };
   }
   const controller = new AbortController();
@@ -782,21 +912,24 @@ async function postShellyCloudOffTimerV1(
       signal: controller.signal,
     });
     const text = await res.text();
-    return explainShellyCloudRelayResponseV1(res.status, text);
+    return shellyCloudResultOrLogV1(
+      explainShellyCloudRelayResponseV1(res.status, text),
+      res.status
+    );
   } catch (err) {
     const raw = err instanceof Error ? err.message : "";
     if (/expected pattern|invalid url/i.test(raw)) {
-      return {
+      return shellyCloudResultOrLogV1({
         ok: false,
         dryRun: false,
         message: "サーバURIの形式が正しくありません",
-      };
+      });
     }
-    return {
+    return shellyCloudResultOrLogV1({
       ok: false,
       dryRun: false,
       message: shellyTransportFailureMessageV1(err),
-    };
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -894,18 +1027,26 @@ export async function runShellyColdPowerCycleFromConfigV1(input: {
         lastAutoRebootAt: nowIso(),
       });
     }
+    const failureText = sent.ok
+      ? ""
+      : redactShellySecretTextV1(sent.message);
     recordSystemLogV1({
       siteId,
       category: "manual_control",
-      message: input.auto
-        ? "電源自動復旧（Shellyクラウド）"
-        : "Shelly コールドリブート（手動）",
+      message: sent.ok
+        ? input.auto
+          ? "電源自動復旧（Shellyクラウド）"
+          : "Shelly コールドリブート（手動）"
+        : failureText || "Shellyへの送信に失敗しました",
       detail: {
         auto: !!input.auto,
         reason: input.reason,
-        mode: "cloud-timer",
+        mode: "cloud-switch-v2",
         channel: cloud.channel,
+        on: false,
+        toggle_after: SHELLY_FAILSAFE_OFF_SEC_V1,
         ok: sent.ok,
+        ...(sent.ok ? {} : { error: failureText }),
       },
       actor: input.actor ?? (input.auto ? "failsafe-worker" : "operator-pro"),
     });
