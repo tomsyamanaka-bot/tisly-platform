@@ -371,6 +371,14 @@ export interface ToyoshimaSecurityDashboardV1 {
   customerModeLabel: string;
   scheduleStart: string;
   scheduleEnd: string;
+  /** 判定に使う開始。天文は計算結果 */
+  effectiveScheduleStart: string;
+  /** 判定に使う終了。天文は計算結果 */
+  effectiveScheduleEnd: string;
+  /** 日没追従の開始。手動中もプレビュー用 */
+  astroScheduleStart?: string;
+  /** 日の出追従の終了。手動中もプレビュー用 */
+  astroScheduleEnd?: string;
   lightsScheduleLabel: string;
   lightingScheduleMode?: "manual" | "astronomical";
   sunsetOffsetMin?: number;
@@ -3076,6 +3084,10 @@ export function buildToyoshimaSecurityDashboardV1(
     customerModeLabel: customerSecurityModeLabelV1(customerMode),
     scheduleStart,
     scheduleEnd,
+    effectiveScheduleStart: delivered.scheduleStart,
+    effectiveScheduleEnd: delivered.scheduleEnd,
+    astroScheduleStart: delivered.astro?.startHm || "",
+    astroScheduleEnd: delivered.astro?.endHm || "",
     lightsScheduleLabel:
       delivered.mode === "astronomical"
         ? `${delivered.scheduleStart}〜${delivered.scheduleEnd}`
@@ -3084,8 +3096,8 @@ export function buildToyoshimaSecurityDashboardV1(
     sunsetOffsetMin: rules.sunsetOffsetMin ?? -15,
     sunriseOffsetMin: rules.sunriseOffsetMin ?? 15,
     astroLabel: delivered.astro?.label ?? "",
-    armed: isHomeSecurityArmedV1(rules),
-    lightsActive: isHomeGuardActiveV1(rules),
+    armed: isHomeSecurityArmedV1(rules, toyoshimaNowV1()),
+    lightsActive: isHomeGuardActiveV1(rules, toyoshimaNowV1()),
     lightingDurationSec:
       rules.lightingDurationSec ?? rules.di1DurationSec ?? 45,
     perimeterTimeoutSec: rules.perimeterTimeoutSec ?? 120,

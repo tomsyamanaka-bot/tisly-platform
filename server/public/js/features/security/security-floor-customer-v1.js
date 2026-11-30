@@ -5,6 +5,7 @@
  */
 
 import { showViewportToast } from "./toast-viewport-v1.js";
+import { displayedLightWindowV1 } from "./light-schedule-window-v1.js";
 import {
   formatAlarmTime,
   renderGuardModes,
@@ -729,6 +730,45 @@ function bindCustomerLightSlider() {
   });
 }
 
+let customerLightRules = null;
+
+/** 天文は計算窓。手動入力の 18:00 では塗らない。 */
+function customerLightSource(rules, modeOverride) {
+  const mode =
+    modeOverride ||
+    (rules?.lightingScheduleMode === "astronomical"
+      ? "astronomical"
+      : "manual");
+  return displayedLightWindowV1({
+    lightingScheduleMode: mode,
+    scheduleStart: rules?.scheduleStart,
+    scheduleEnd: rules?.scheduleEnd,
+    astroScheduleStart: rules?.astroPreview?.startHm,
+    astroScheduleEnd: rules?.astroPreview?.endHm,
+    deliveredScheduleStart: rules?.deliveredScheduleStart,
+    deliveredScheduleEnd: rules?.deliveredScheduleEnd,
+  });
+}
+
+function paintCustomerDayNight(rules, modeOverride) {
+  const win = customerLightSource(rules, modeOverride);
+  try {
+    window.TislySecurityTimeRangeV1?.paintDayNightTiles?.(
+      "sf-customer-daynight",
+      "sf-customer-schedule-start",
+      "sf-customer-schedule-end",
+      win
+    );
+  } catch {
+    /* 装飾のみ */
+  }
+  const note = $("sf-customer-light-note");
+  if (!note) return;
+  const overnight = win.start > win.end;
+  const mark = overnight ? `翌${win.end}` : win.end;
+  note.textContent = `夜間ライト ${win.start}〜${mark}／通知は 24 時間`;
+}
+
 function bindCustomerSchedule() {
   const start = $("sf-customer-schedule-start");
   const end = $("sf-customer-schedule-end");
@@ -742,15 +782,18 @@ function bindCustomerSchedule() {
     }
   };
   const paint = () => {
-    try {
-      window.TislySecurityTimeRangeV1?.paintDayNightTiles?.(
-        "sf-customer-daynight",
-        "sf-customer-schedule-start",
-        "sf-customer-schedule-end"
-      );
-    } catch {
-      /* 装飾のみ */
-    }
+    const mode =
+      customerLightRules?.lightingScheduleMode === "astronomical"
+        ? "astronomical"
+        : "manual";
+    paintCustomerDayNight(
+      {
+        ...(customerLightRules || {}),
+        scheduleStart: start.value,
+        scheduleEnd: end?.value,
+      },
+      mode
+    );
   };
   start.addEventListener("change", () => {
     paint();
@@ -764,14 +807,16 @@ function bindCustomerSchedule() {
     const btn = e.target.closest("[data-astro-mode]");
     if (!btn) return;
     const current = customerAstroFields();
+    const nextMode = btn.getAttribute("data-astro-mode");
     window.TislyAstroScheduleUiV1?.paint("sf-customer", {
-      mode: btn.getAttribute("data-astro-mode"),
+      mode: nextMode,
       label: $("sf-customer-astro-label")?.textContent || "",
       sunset: current.sunsetOffsetMin,
       sunrise: current.sunriseOffsetMin,
       startId: "sf-customer-schedule-start",
       endId: "sf-customer-schedule-end",
     });
+    paintCustomerDayNight(customerLightRules, nextMode);
     saveCustomerSchedule(start.value, end?.value).catch(() => {});
   });
   $("sf-customer-astro-sunset")?.addEventListener("change", () => {
@@ -803,15 +848,8 @@ async function loadCustomerLightDuration() {
     if (end && data.rules?.scheduleEnd) {
       end.value = String(data.rules.scheduleEnd).slice(0, 5);
     }
-    try {
-      window.TislySecurityTimeRangeV1?.paintDayNightTiles?.(
-        "sf-customer-daynight",
-        "sf-customer-schedule-start",
-        "sf-customer-schedule-end"
-      );
-    } catch {
-      /* 装飾のみ */
-    }
+    customerLightRules = data.rules || null;
+    paintCustomerDayNight(customerLightRules);
     window.TislyAstroScheduleUiV1?.paint("sf-customer", {
       mode: data.rules?.lightingScheduleMode,
       label: data.rules?.astroPreview?.label || "",
@@ -873,7 +911,9 @@ async function saveCustomerSchedule(scheduleStart, scheduleEnd) {
   };
   if (isToyoshimaSecuritySite(state.siteId)) {
     const data = await requestToyoshimaApi("PUT", "/security-rules", body);
+    customerLightRules = data?.rules || customerLightRules;
     paintCustomerAstro(data?.rules);
+    paintCustomerDayNight(customerLightRules);
     return;
   }
   const data = await fetchJson(`${HOME_API}/security-rules`, {
@@ -888,10 +928,12 @@ async function saveCustomerSchedule(scheduleStart, scheduleEnd) {
     }),
   });
   paintCustomerAstro(data?.rules);
+  paintCustomerDayNight(data?.rules);
 }
 
 function paintCustomerAstro(rules) {
   if (!rules) return;
+  customerLightRules = rules;
   window.TislyAstroScheduleUiV1?.paint("sf-customer", {
     mode: rules.lightingScheduleMode,
     label: rules.astroPreview?.label || "",
@@ -920,7 +962,9 @@ async function commitCustomerDailySettings() {
     ...customerAstroFields(),
   };
   if (isToyoshimaSecuritySite(state.siteId)) {
-    await requestToyoshimaApi("PUT", "/security-rules", body);
+    const data = await requestToyoshimaApi("PUT", "/security-rules", body);
+    customerLightRules = data?.rules || customerLightRules;
+    paintCustomerDayNight(customerLightRules);
   } else {
     await fetchJson(`${HOME_API}/security-rules`, {
       method: "PUT",

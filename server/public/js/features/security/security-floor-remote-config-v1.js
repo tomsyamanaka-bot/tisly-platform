@@ -4,6 +4,7 @@
  */
 
 import { showViewportToast } from "./toast-viewport-v1.js";
+import { displayedLightWindowV1 } from "./light-schedule-window-v1.js";
 
 const HOME_API = "/api/home/v1";
 const DEFAULT_HOME_SITE = "HOME-JP-ITABASHI-LIVE";
@@ -93,6 +94,10 @@ const state = {
   sunsetOffsetMin: -15,
   sunriseOffsetMin: 15,
   astroLabel: "",
+  astroScheduleStart: "",
+  astroScheduleEnd: "",
+  deliveredScheduleStart: "",
+  deliveredScheduleEnd: "",
   paused: false,
   notifyModes: {
     notifyDi1Mode: "silent",
@@ -431,12 +436,31 @@ function writeScheduleTimes(start, end) {
     endEl.value = e;
     endEl.disabled = state.lightingScheduleMode === "astronomical";
   }
-  syncScheduleWindowHint(s, e);
+  refreshJudgedLightWindow();
+}
+
+/** 天文は計算窓。手動は入力の保存時刻。 */
+function judgedScheduleWindow() {
+  return displayedLightWindowV1({
+    lightingScheduleMode: state.lightingScheduleMode,
+    scheduleStart: state.scheduleStart,
+    scheduleEnd: state.scheduleEnd,
+    astroScheduleStart: state.astroScheduleStart,
+    astroScheduleEnd: state.astroScheduleEnd,
+    deliveredScheduleStart: state.deliveredScheduleStart,
+    deliveredScheduleEnd: state.deliveredScheduleEnd,
+  });
+}
+
+function refreshJudgedLightWindow() {
+  const win = judgedScheduleWindow();
+  syncScheduleWindowHint(win.start, win.end);
   try {
     window.TislySecurityTimeRangeV1?.paintDayNightTiles?.(
       "sf-op-daynight",
       "sf-schedule-start",
-      "sf-schedule-end"
+      "sf-schedule-end",
+      win
     );
   } catch {
     /* 装飾のみ */
@@ -461,7 +485,9 @@ function syncScheduleWindowHint(start, end) {
     active = api.isWithinTimeRange(s, e, new Date());
   }
   const modeLabel = overnight ? "日またぎ" : "同日内";
-  const activeLabel = active ? "現在は点灯時間帯内" : "現在は点灯時間帯外";
+  const activeLabel = active
+    ? "夜間（ライト点灯＋通知）"
+    : "日中（通知のみ）";
   hint.textContent = `${modeLabel}（${s}〜${e}）· ${activeLabel}`;
 }
 
@@ -471,6 +497,12 @@ function paintAstro(rules) {
   state.sunsetOffsetMin = Number(rules?.sunsetOffsetMin ?? -15);
   state.sunriseOffsetMin = Number(rules?.sunriseOffsetMin ?? 15);
   state.astroLabel = rules?.astroPreview?.label || rules?.astroLabel || "";
+  state.astroScheduleStart = rules?.astroPreview?.startHm || "";
+  state.astroScheduleEnd = rules?.astroPreview?.endHm || "";
+  state.deliveredScheduleStart =
+    rules?.deliveredScheduleStart || state.astroScheduleStart || "";
+  state.deliveredScheduleEnd =
+    rules?.deliveredScheduleEnd || state.astroScheduleEnd || "";
   window.TislyAstroScheduleUiV1?.paint("sf", {
     mode: state.lightingScheduleMode,
     label: state.astroLabel,
@@ -836,6 +868,8 @@ function bindRemoteConfigUi() {
       startId: "sf-schedule-start",
       endId: "sf-schedule-end",
     });
+    /* 保存応答の前でも計算窓で「いま」を塗る */
+    refreshJudgedLightWindow();
     onScheduleChange();
   });
   $("sf-astro-sunset")?.addEventListener("change", onScheduleChange);

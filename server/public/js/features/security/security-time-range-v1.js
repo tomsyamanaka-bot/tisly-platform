@@ -60,14 +60,38 @@
     );
   }
 
-  /** 昼夜タイルの「いま」札を現在時刻で塗る */
-  function paintDayNightTiles(rootId, startId, endId) {
+  function ensureNowBadge(tile, show) {
+    if (!tile) return;
+    var badge = tile.querySelector(".ts-dn-now");
+    if (show) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "ts-dn-now";
+        badge.textContent = "いま";
+        tile.appendChild(badge);
+      }
+      return;
+    }
+    if (badge) badge.remove();
+  }
+
+  /** 昼夜タイルの「いま」札を現在時刻で塗る。
+   * 第4引数があれば、手動入力ではなく
+   * その開始終了で夜間かどうかを見る。 */
+  function paintDayNightTiles(rootId, startId, endId, windowOverride) {
     var root = document.getElementById(rootId);
     if (!root) return;
-    var startEl = document.getElementById(startId);
-    var endEl = document.getElementById(endId);
-    var start = startEl && startEl.value ? startEl.value : "18:00";
-    var end = endEl && endEl.value ? endEl.value : "06:00";
+    var start;
+    var end;
+    if (windowOverride && windowOverride.start && windowOverride.end) {
+      start = windowOverride.start;
+      end = windowOverride.end;
+    } else {
+      var startEl = document.getElementById(startId);
+      var endEl = document.getElementById(endId);
+      start = startEl && startEl.value ? startEl.value : "18:00";
+      end = endEl && endEl.value ? endEl.value : "06:00";
+    }
     var night = isWithinTimeRange(start, end);
     var dayTile = root.querySelector(".ts-dn-day");
     var nightTile = root.querySelector(".ts-dn-night");
@@ -77,6 +101,10 @@
     if (nightTile) {
       nightTile.classList.toggle("is-now", night);
     }
+    ensureNowBadge(dayTile, !night);
+    ensureNowBadge(nightTile, night);
+    root.setAttribute("data-ts-daynight", night ? "night" : "day");
+    root.setAttribute("data-light-window", start + "-" + end);
   }
 
   global.TislySecurityTimeRangeV1 = {

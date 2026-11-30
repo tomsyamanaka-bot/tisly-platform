@@ -30,9 +30,17 @@ import {
 import { findHomeSiteV1 } from "../src/home/home-sites-v1.js";
 import {
   buildHomeSecurityFirmwareRulesV1,
+  deliveredLightScheduleV1,
   getHomeSecurityRulesV1,
+  isHomeScheduleWindowActiveV1,
   updateHomeSecurityRulesV1,
 } from "../src/home/home-security-rules-v1.js";
+import {
+  buildAstroWindowV1,
+  hmToMinutesV1,
+} from "../src/home/astro-schedule-v1.js";
+import { displayedLightWindowV1 } from "../public/js/features/security/light-schedule-window-v1.js";
+import { listSystemLogsV1 } from "../src/home/home-system-log-v1.js";
 import {
   findSecuritySiteV1,
   SECURITY_FLOOR_TOYOSHIMA_SITE_ID_V1,
@@ -1161,5 +1169,155 @@ describe("toyoshima-security-v1", () => {
     const rules = getHomeSecurityRulesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1);
     const night = new Date("2026-09-22T10:15:00.000Z");
     assert.equal(shouldToyoshimaDriveSensorLightsV1(rules, night), false);
+  });
+
+  it("astro 16:11-06:45 is night at JST 17:27 and drives DI lights", async () => {
+    const before = getHomeSecurityRulesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1);
+    const at = new Date("2026-11-30T08:27:00.000Z");
+    const place = {
+      latitude: before.latitude ?? 36,
+      longitude: before.longitude ?? 140.15,
+      timezoneOffsetSec: before.timezoneOffsetSec ?? 32400,
+    };
+    const raw = buildAstroWindowV1({
+      at,
+      ...place,
+      sunsetOffsetMin: 0,
+      sunriseOffsetMin: 0,
+    });
+    assert.ok(raw);
+    const shift = (target: number, actual: number) => {
+      let delta = target - actual;
+      if (delta > 720) delta -= 1440;
+      if (delta < -720) delta += 1440;
+      return delta;
+    };
+    const sunsetOffsetMin = shift(16 * 60 + 11, hmToMinutesV1(raw.sunsetHm));
+    const sunriseOffsetMin = shift(6 * 60 + 45, hmToMinutesV1(raw.sunriseHm));
+    updateHomeSecurityRulesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1, {
+      customerSecurityMode: "away",
+      guardMode: "always",
+      forceRelayTest: false,
+      scheduleStart: "18:00",
+      scheduleEnd: "06:00",
+      lightingScheduleMode: "astronomical",
+      sunsetOffsetMin,
+      sunriseOffsetMin,
+      securityMode: "2STEP",
+      flashEnabled: true,
+      notifyMainFarMode: "critical",
+      notifyMainNearMode: "critical",
+    });
+    setToyoshimaNowForTestV1(at);
+    try {
+      const rules = getHomeSecurityRulesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1);
+      const delivered = deliveredLightScheduleV1(rules, at);
+      assert.equal(delivered.mode, "astronomical");
+      assert.equal(delivered.scheduleStart, "16:11");
+      assert.equal(delivered.scheduleEnd, "06:45");
+      assert.equal(
+        isHomeScheduleWindowActiveV1("18:00", "06:00", at),
+        false
+      );
+      assert.equal(shouldToyoshimaDriveSensorLightsV1(rules, at), true);
+      const fw = buildHomeSecurityFirmwareRulesV1(
+        HOME_JP_TOYOSHIMA_SITE_ID_V1,
+        at
+      );
+      assert.equal(fw.scheduleStart, "16:11");
+      assert.equal(fw.scheduleEnd, "06:45");
+      assert.equal(fw.light_start, "16:11");
+      assert.equal(fw.light_end, "06:45");
+      assert.equal(fw.light_schedule.start, "16:11");
+      assert.equal(fw.light_schedule.end, "06:45");
+      assert.equal(fw.lightScheduleActive, true);
+      assert.equal(fw.jstMinutes, 17 * 60 + 27);
+      const dash = buildToyoshimaSecurityDashboardV1(
+        HOME_JP_TOYOSHIMA_SITE_ID_V1
+      );
+      assert.equal(dash.scheduleStart, "18:00");
+      assert.equal(dash.scheduleEnd, "06:00");
+      assert.equal(dash.effectiveScheduleStart, "16:11");
+      assert.equal(dash.effectiveScheduleEnd, "06:45");
+      assert.equal(dash.lightsActive, true);
+      assert.equal(dash.lightsScheduleLabel, "16:11〜06:45");
+      const shown = displayedLightWindowV1(dash);
+      assert.equal(shown.source, "astronomical");
+      assert.equal(shown.start, "16:11");
+      assert.equal(shown.end, "06:45");
+      assert.deepEqual(
+        displayedLightWindowV1({
+          ...dash,
+          lightingScheduleMode: "manual",
+        }),
+        { start: "18:00", end: "06:00", source: "manual" }
+      );
+
+      const far = await processToyoshimaSecurityEventV1({
+        siteId: HOME_JP_TOYOSHIMA_SITE_ID_V1,
+        building: "main",
+        di: 1,
+      });
+      assert.equal(far.ok, true);
+      assert.equal(far.sensorLabel, "外側・遠センサー検知");
+      const farCmd = consumeToyoshimaDeviceCommandV1("main");
+      assert.equal(farCmd?.command, "sensor_far");
+      assert.deepEqual(farCmd?.channels, [1]);
+
+      const near = await processToyoshimaSecurityEventV1({
+        siteId: HOME_JP_TOYOSHIMA_SITE_ID_V1,
+        building: "main",
+        di: 2,
+      });
+      assert.equal(near.ok, true);
+      assert.equal(near.sensorLabel, "建物側・近センサー検知");
+      const nearCmd = consumeToyoshimaDeviceCommandV1("main");
+      assert.equal(nearCmd?.command, "sensor_near");
+      assert.deepEqual(nearCmd?.channels, [1, 2, 3]);
+      const after = buildToyoshimaSecurityDashboardV1(
+        HOME_JP_TOYOSHIMA_SITE_ID_V1
+      );
+      assert.equal(after.alarm.active, true);
+      assert.equal(after.main.do[1].on, true);
+      assert.equal(after.main.do[2].on, true);
+      const pushes = listSystemLogsV1({
+        siteId: HOME_JP_TOYOSHIMA_SITE_ID_V1,
+        category: "push_notify",
+        limit: 8,
+      });
+      const titles = pushes.map((row) => row.message).join("\n");
+      /* テスト環境は購読が無いので失敗ログになる。
+       * 見送りではなく送信処理まで進んだことを見る。 */
+      assert.match(titles, /Push送信(失敗)? 外側・遠センサー検知/);
+      assert.match(titles, /Push送信(失敗)? 建物側・近センサー検知/);
+      assert.doesNotMatch(titles, /Push見送り/);
+      const farPush = pushes.find((row) =>
+        String(row.message).includes("外側・遠センサー検知")
+      );
+      const nearPush = pushes.find((row) =>
+        String(row.message).includes("建物側・近センサー検知")
+      );
+      assert.equal(farPush?.detail?.forcePush, true);
+      assert.equal(nearPush?.detail?.forcePush, true);
+    } finally {
+      setToyoshimaNowForTestV1(null);
+      updateHomeSecurityRulesV1(HOME_JP_TOYOSHIMA_SITE_ID_V1, {
+        customerSecurityMode: before.customerSecurityMode,
+        guardMode: before.guardMode,
+        forceRelayTest: before.forceRelayTest,
+        scheduleStart: before.scheduleStart,
+        scheduleEnd: before.scheduleEnd,
+        lightingScheduleMode:
+          before.lightingScheduleMode === "astronomical"
+            ? "astronomical"
+            : "manual",
+        sunsetOffsetMin: before.sunsetOffsetMin ?? -15,
+        sunriseOffsetMin: before.sunriseOffsetMin ?? 15,
+        securityMode: before.securityMode,
+        flashEnabled: before.flashEnabled,
+        notifyMainFarMode: before.notifyMainFarMode,
+        notifyMainNearMode: before.notifyMainNearMode,
+      });
+    }
   });
 });

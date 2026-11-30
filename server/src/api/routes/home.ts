@@ -933,6 +933,7 @@ function applyHomeSecurityRulesPatchV1(
     sunsetOffsetMin: body?.sunsetOffsetMin as number | undefined,
     sunriseOffsetMin: body?.sunriseOffsetMin as number | undefined,
   });
+  const delivered = deliveredLightScheduleV1(rules);
   recordSystemLogV1({
     siteId,
     category: "manual_control",
@@ -941,6 +942,9 @@ function applyHomeSecurityRulesPatchV1(
       guardMode: rules.guardMode,
       scheduleStart: rules.scheduleStart,
       scheduleEnd: rules.scheduleEnd,
+      lightingScheduleMode: delivered.mode,
+      deliveredScheduleStart: delivered.scheduleStart,
+      deliveredScheduleEnd: delivered.scheduleEnd,
     },
     actor,
   });

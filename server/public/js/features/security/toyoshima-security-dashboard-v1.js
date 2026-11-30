@@ -24,6 +24,7 @@ import {
 } from "./security-history-modal-v1.js";
 
 import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { displayedLightWindowV1 } from "./light-schedule-window-v1.js";
 import {
   socFloorIconSvg,
   socFloorCaption,
@@ -556,8 +557,11 @@ export function renderAreaSwitchCard(activeId) {
  */
 export function renderDayNightRuleCard(dash) {
   const mode = dash.customerMode || "home";
-  const start = normalizeTimeHm(dash.scheduleStart, "18:00");
-  const end = normalizeTimeHm(dash.scheduleEnd, "06:00");
+  /* 天文タイマー中は計算済みの窓。
+   * 手動の 18:00 では「いま」を塗らない。 */
+  const shown = displayedLightWindowV1(dash);
+  const start = normalizeTimeHm(shown.start, "18:00");
+  const end = normalizeTimeHm(shown.end, "06:00");
   const disarmed = mode === "disarmed";
   const forceRelay = dash.forceRelayTest !== false;
   const nightNow = !disarmed && isWithinLightScheduleV1(start, end);
@@ -2173,6 +2177,58 @@ function patchSecurityModeButtons(mode) {
   });
 }
 
+/** 編集中の天文／手動で昼夜カードを描き直す */
+function schedulePreviewDash() {
+  const base = lastRenderedDash || {};
+  const mode =
+    settingsState.lightingScheduleMode === "astronomical"
+      ? "astronomical"
+      : "manual";
+  const manualStart = settingsState.scheduleStart || base.scheduleStart || "18:00";
+  const manualEnd = settingsState.scheduleEnd || base.scheduleEnd || "06:00";
+  return {
+    ...base,
+    customerMode: base.customerMode || settingsState.customerMode,
+    forceRelayTest: settingsState.forceRelayTest,
+    lightingScheduleMode: mode,
+    scheduleStart: manualStart,
+    scheduleEnd: manualEnd,
+    astroScheduleStart: base.astroScheduleStart,
+    astroScheduleEnd: base.astroScheduleEnd,
+    effectiveScheduleStart:
+      mode === "astronomical"
+        ? base.astroScheduleStart || base.effectiveScheduleStart || manualStart
+        : manualStart,
+    effectiveScheduleEnd:
+      mode === "astronomical"
+        ? base.astroScheduleEnd || base.effectiveScheduleEnd || manualEnd
+        : manualEnd,
+  };
+}
+
+function repaintDayNightCard(dash, sig) {
+  const daynight = $("ts-daynight");
+  if (!daynight) return;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = renderDayNightRuleCard(dash);
+  const fresh = tmp.querySelector("#ts-daynight");
+  const freshNote = tmp.querySelector(".ts-dn-note");
+  if (!fresh) return;
+  const shown = displayedLightWindowV1(dash);
+  fresh.setAttribute(
+    "data-sig",
+    sig ||
+      `${dash.customerMode}|${shown.start}|${shown.end}|${
+        dash.lightingScheduleMode || "manual"
+      }|${dash.forceRelayTest !== false ? 1 : 0}`
+  );
+  const note = daynight.nextElementSibling;
+  daynight.replaceWith(fresh);
+  if (freshNote && note && note.classList.contains("ts-dn-note")) {
+    note.replaceWith(freshNote);
+  }
+}
+
 /** 社内と顧客で同じ id の設定を、編集中でなければ描き戻す */
 function patchSharedSecurityControls(dash) {
   patchSecurityModeButtons(dash.securityMode);
@@ -2219,22 +2275,12 @@ function patchSharedSecurityControls(dash) {
   }
   const daynight = $("ts-daynight");
   if (daynight && !daynight.querySelector(":active, :focus")) {
-    const nextSig = `${dash.customerMode}|${dash.scheduleStart}|${dash.scheduleEnd}|${
-      dash.forceRelayTest !== false ? 1 : 0
-    }`;
+    const shown = displayedLightWindowV1(dash);
+    const nextSig = `${dash.customerMode}|${shown.start}|${shown.end}|${
+      dash.lightingScheduleMode || "manual"
+    }|${dash.forceRelayTest !== false ? 1 : 0}`;
     if (daynight.getAttribute("data-sig") !== nextSig) {
-      const tmp = document.createElement("div");
-      tmp.innerHTML = renderDayNightRuleCard(dash);
-      const fresh = tmp.querySelector("#ts-daynight");
-      const freshNote = tmp.querySelector(".ts-dn-note");
-      if (fresh) {
-        fresh.setAttribute("data-sig", nextSig);
-        const note = daynight.nextElementSibling;
-        daynight.replaceWith(fresh);
-        if (freshNote && note && note.classList.contains("ts-dn-note")) {
-          note.replaceWith(freshNote);
-        }
-      }
+      repaintDayNightCard(dash, nextSig);
     }
   }
   document.querySelectorAll("[data-ts-light-status]").forEach((el) => {
@@ -2242,7 +2288,15 @@ function patchSharedSecurityControls(dash) {
   });
   const lightMetric = $("ts-customer-light-schedule");
   if (lightMetric) {
-    lightMetric.textContent = `${dash.lightsScheduleLabel || "18:00〜06:00"}自動点灯`;
+    const shown = displayedLightWindowV1(dash);
+    lightMetric.textContent = `${shown.start}〜${shown.end}自動点灯`;
+  }
+  const heroLight = document.querySelector(
+    '[data-ts-schedule="light"] .ts-hero-chip-value'
+  );
+  if (heroLight) {
+    const shown = displayedLightWindowV1(dash);
+    heroLight.textContent = `${shown.start}〜${shown.end}`;
   }
   const modeCard = $("ts-mode-card");
   if (modeCard && !modeCard.querySelector(":active, :focus")) {
@@ -2667,11 +2721,13 @@ function bindSettingsSliders() {
     if (start) {
       settingsState.scheduleStart = normalizeTimeHm(start.value, "18:00");
       scheduleState.scheduleStart = settingsState.scheduleStart;
+      repaintDayNightCard(schedulePreviewDash());
       saveSettingsDebounced();
     }
     if (end) {
       settingsState.scheduleEnd = normalizeTimeHm(end.value, "06:00");
       scheduleState.scheduleEnd = settingsState.scheduleEnd;
+      repaintDayNightCard(schedulePreviewDash());
       saveSettingsDebounced();
     }
     const sunset = e.target.closest("[id$='-astro-sunset']");
@@ -2710,6 +2766,8 @@ function bindSettingsSliders() {
         input.disabled = mode === "astronomical";
       }
     );
+    /* 確定前でも「いま」を計算窓で塗る */
+    repaintDayNightCard(schedulePreviewDash());
     saveSettingsDebounced();
   });
   root.addEventListener("change", (e) => {

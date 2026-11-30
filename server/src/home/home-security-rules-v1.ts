@@ -1155,8 +1155,9 @@ export function buildHomeSecurityFirmwareRulesV1(
     daytime_test_mode: rules.forceRelayTest === true,
     patlite_threat_enabled: rules.patliteThreatEnabled !== false,
     /* RP2350 RTC 未設定でも
-     * VPS の JST 判定を正とする */
-    jstMinutes: getJstMinutesOfDayV1(),
+     * VPS の JST 判定を正とする。
+     * 点灯窓と同じ時刻で分を渡す。 */
+    jstMinutes: getJstMinutesOfDayV1(at),
     lightScheduleActive: isHomeScheduleWindowActiveV1(
       window.scheduleStart,
       window.scheduleEnd,
