@@ -25,8 +25,31 @@ import {
 
 const HOME_API = "/api/home/v1";
 
+/**
+ * Shelly の保存キー。
+ * ドロップダウンの物件だけを使い、
+ * 未登録を板橋へ寄せない。
+ */
+const SHELLY_SITE_KEY = {
+  "SEC-JP-ITABASHI-LIVE": "HOME-JP-ITABASHI-LIVE",
+  "HOME-JP-ITABASHI-LIVE": "HOME-JP-ITABASHI-LIVE",
+  TOMS001: "HOME-JP-ITABASHI-LIVE",
+  HOME001: "HOME-JP-ITABASHI-LIVE",
+  "SEC-JP-TOYOSHIMA-001": "HOME-JP-TOYOSHIMA",
+  "HOME-JP-TOYOSHIMA": "HOME-JP-TOYOSHIMA",
+  TOYOSHIMA001: "HOME-JP-TOYOSHIMA",
+  "SEC-JP-RYUGASAKI-001": "HOME-JP-RYUGASAKI",
+  "HOME-JP-RYUGASAKI": "HOME-JP-RYUGASAKI",
+  WASHMATE001: "HOME-JP-RYUGASAKI",
+  "SEC-JP-KEEPRISING-001": "HOME-JP-KEEPRISING",
+  "HOME-JP-KEEPRISING": "HOME-JP-KEEPRISING",
+  KEEPRISING001: "HOME-JP-KEEPRISING",
+};
+
 let currentHomeSiteId = "HOME-JP-ITABASHI-LIVE";
 let currentSecuritySiteId = "";
+let currentShellySiteId = "HOME-JP-ITABASHI-LIVE";
+let shellyPaintSeq = 0;
 let diPollTimer = null;
 
 function $(id) {
@@ -55,34 +78,59 @@ function showStaffOtaCard() {
   if (panel) panel.hidden = false;
 }
 
+function resolveShellyStorageSiteId(securitySiteId) {
+  const id = String(securitySiteId || "").trim();
+  if (!id) return "";
+  if (SHELLY_SITE_KEY[id]) return SHELLY_SITE_KEY[id];
+  const upper = id.toUpperCase();
+  if (SHELLY_SITE_KEY[upper]) return SHELLY_SITE_KEY[upper];
+  if (upper.includes("RYUGASAKI") || upper.includes("WASHMATE")) {
+    return "HOME-JP-RYUGASAKI";
+  }
+  if (upper.includes("KEEPRISING")) return "HOME-JP-KEEPRISING";
+  if (upper.includes("TOYOSHIMA") || upper.includes("TOSHIMA")) {
+    return "HOME-JP-TOYOSHIMA";
+  }
+  if (
+    upper.includes("ITABASHI") ||
+    upper === "TOMS001" ||
+    upper === "HOME001"
+  ) {
+    return "HOME-JP-ITABASHI-LIVE";
+  }
+  return id;
+}
+
 function setHomeSite(securitySiteId, opts = {}) {
+  const prevShelly = currentShellySiteId;
   currentSecuritySiteId = String(securitySiteId || "").trim();
   currentHomeSiteId = resolveHomeSiteId(securitySiteId);
+  currentShellySiteId =
+    resolveShellyStorageSiteId(currentSecuritySiteId) ||
+    resolveShellyStorageSiteId(currentHomeSiteId);
   showStaffOtaCard();
   const label = $("sf-pro-site-label");
   if (label) {
     label.textContent = selectedSiteLabel(currentSecuritySiteId);
   }
   applyToyoshimaOptionalModuleVisibility();
-  if (opts.silent) return;
+  if (currentShellySiteId !== prevShelly) blankShellyLinkForm();
+  if (opts.silent) {
+    if (currentShellySiteId !== prevShelly) {
+      loadShellyLinkPanel().catch(() => {});
+    }
+    return;
+  }
   refreshProToolsPanels().catch(() => {});
 }
 
 function applyToyoshimaOptionalModuleVisibility() {
   const hide = isToyoshimaHomeSite(currentHomeSiteId);
-  const shelly = $("sf-pro-shelly-failsafe");
-  if (shelly) {
-    shelly.hidden = hide;
-    shelly.setAttribute("aria-hidden", hide ? "true" : "false");
+  const link = $("sf-shelly-link");
+  if (link) {
+    link.hidden = false;
+    link.removeAttribute("aria-hidden");
   }
-  ["sf-pro-shelly-cold", "sf-pro-shelly-manual", "sf-pro-shelly-script"].forEach(
-    (id) => {
-      const el = $(id);
-      if (!el) return;
-      el.hidden = hide;
-      el.setAttribute("aria-hidden", hide ? "true" : "false");
-    }
-  );
   const intercom = $("sf-intercom-link");
   if (intercom) {
     intercom.hidden = hide;
@@ -240,14 +288,12 @@ function renderFieldPhotos(photos) {
 
 async function refreshProToolsPanels() {
   applyToyoshimaOptionalModuleVisibility();
-  const hideShelly = isToyoshimaHomeSite(currentHomeSiteId);
   await Promise.all([
     loadTestOutputs(),
     loadFieldPhotos(),
     loadDiStatus(),
     loadShellyLinkPanel().catch(() => {}),
     loadInfraCarePanel().catch(() => {}),
-    hideShelly ? Promise.resolve() : loadShellyFailsafe().catch(() => {}),
     loadHeartbeatWatch().catch(() => {}),
     loadOtaPanel(currentSecuritySiteId).catch(() => {}),
     loadKittingPanel().catch(() => {}),
@@ -572,9 +618,8 @@ async function runShellyColdReboot() {
     method: "POST",
     headers: staffShellyHeaders(),
     body: JSON.stringify({
-      siteId: currentHomeSiteId,
+      siteId: currentShellySiteId,
       actor: "operator-pro",
-      dryRun: false,
     }),
   });
   if (data.ok === false) {
@@ -653,14 +698,37 @@ function paintShellyLinkGuide() {
   if (button) button.disabled = !state.ready;
 }
 
+function blankShellyLinkForm() {
+  const enabled = $("sf-shelly-link-enabled");
+  const enabledLabel = $("sf-shelly-link-enabled-label");
+  if (enabled) enabled.checked = false;
+  if (enabledLabel) enabledLabel.textContent = "OFF";
+  const device = $("sf-shelly-link-device");
+  if (device) device.value = "";
+  const server = $("sf-shelly-link-server");
+  if (server) server.value = "";
+  const channel = $("sf-shelly-link-channel");
+  if (channel) channel.value = "";
+  const auth = $("sf-shelly-link-auth");
+  if (auth) auth.value = "";
+  const mask = $("sf-shelly-link-auth-mask");
+  if (mask) mask.textContent = "";
+  paintShellyLinkGuide();
+}
+
 async function loadShellyLinkPanel() {
   if (document.body.classList.contains("sf-customer")) return;
   if (!$("sf-shelly-link")) return;
+  const siteId = currentShellySiteId;
+  const seq = ++shellyPaintSeq;
+  blankShellyLinkForm();
+  if (!siteId) return;
   const data = await fetchJson(
     `${HOME_API}/hardware/shelly-failsafe?siteId=${encodeURIComponent(
-      currentHomeSiteId
+      siteId
     )}`
   );
+  if (seq !== shellyPaintSeq || siteId !== currentShellySiteId) return;
   const f = data.failsafe || {};
   const enabled = $("sf-shelly-link-enabled");
   const enabledLabel = $("sf-shelly-link-enabled-label");
@@ -672,7 +740,10 @@ async function loadShellyLinkPanel() {
   const server = $("sf-shelly-link-server");
   if (server) server.value = f.shellyServerUri || "";
   const channel = $("sf-shelly-link-channel");
-  if (channel) channel.value = String(f.shellyChannel ?? 0);
+  if (channel) {
+    const saved = f.shellyDeviceId || f.shellyCloudId || f.shellyServerUri;
+    channel.value = saved ? String(f.shellyChannel ?? 0) : "";
+  }
   const auth = $("sf-shelly-link-auth");
   if (auth) auth.value = "";
   const mask = $("sf-shelly-link-auth-mask");
@@ -685,11 +756,16 @@ async function loadShellyLinkPanel() {
 }
 
 async function saveShellyLinkPanel() {
+  const siteId = currentShellySiteId;
+  if (!siteId) {
+    toast("物件を選んでから保存してください");
+    return;
+  }
   const serverInput = $("sf-shelly-link-server");
   const serverUri = sanitizeShellyServerUri(serverInput?.value || "");
   if (serverInput) serverInput.value = serverUri;
   const body = {
-    siteId: currentHomeSiteId,
+    siteId,
     shellyEnabled: !!$("sf-shelly-link-enabled")?.checked,
     shellyDeviceId: $("sf-shelly-link-device")?.value || "",
     shellyServerUri: serverUri,
@@ -730,7 +806,7 @@ async function runShellyLinkReboot() {
 async function loadShellyFailsafe() {
   const data = await fetchJson(
     `${HOME_API}/hardware/shelly-failsafe?siteId=${encodeURIComponent(
-      currentHomeSiteId
+      currentShellySiteId || currentHomeSiteId
     )}`
   );
   const f = data.failsafe || {};
@@ -773,7 +849,7 @@ async function loadShellyFailsafe() {
 
 async function saveShellyFailsafe() {
   const body = {
-    siteId: currentHomeSiteId,
+    siteId: currentShellySiteId || currentHomeSiteId,
     autoRebootEnabled: !!$("sf-pro-shelly-auto")?.checked,
     shellyHost: $("sf-pro-shelly-host")?.value || "",
     shellyCloudId: $("sf-pro-shelly-cloud")?.value || "",

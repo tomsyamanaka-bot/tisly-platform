@@ -735,10 +735,12 @@ describe("security-floor-v1", () => {
     assert.match(opHtml, /ts-dashboard-root/);
     assert.match(opHtml, /sf-pro-tools/);
     assert.match(opHtml, /security-floor-pro-tools-v1\.js/);
-    assert.match(opHtml, /電源フェイルセーフ設定/);
-    assert.match(opHtml, /sf-pro-shelly-auto/);
+    assert.match(opHtml, /id="sf-shelly-link"/);
+    assert.equal(opHtml.match(/id="sf-shelly-link"/g)?.length, 1);
+    assert.doesNotMatch(opHtml, /電源フェイルセーフ設定/);
+    assert.doesNotMatch(opHtml, /sf-pro-shelly-auto/);
     assert.match(opHtml, /今すぐ電源を5秒切って再投入/);
-    assert.match(opHtml, /Shelly自律監視スクリプト/);
+    assert.doesNotMatch(opHtml, /Shelly自律監視スクリプト/);
     assert.match(opHtml, /ハートビート死活監視/);
     assert.match(opHtml, /sf-pro-hb-watch/);
     assert.match(opHtml, /監視中（有効）/);
@@ -982,7 +984,8 @@ describe("security-floor-v1", () => {
     assert.match(toyoshimaCss, /ts-notify-badge\.is-alert/);
     assert.match(toyoshimaCss, /ts-hist-card/);
     assert.match(toyoshimaCss, /is-toyoshima #sf-intercom-link/);
-    assert.match(toyoshimaCss, /is-toyoshima #sf-pro-shelly-failsafe/);
+    assert.doesNotMatch(toyoshimaCss, /#sf-shelly-link/);
+    assert.doesNotMatch(toyoshimaCss, /#sf-pro-shelly-failsafe/);
     assert.match(toyoshimaCss, /ts-di-row/);
     assert.match(toyoshimaCss, /ts-do-pulse-btn/);
 

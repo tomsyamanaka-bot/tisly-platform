@@ -2004,17 +2004,8 @@
   color: #ffffff;
 }
 
-/* 豊島邸 · 個別オプションは非表示（インターホン / Shelly） */
-.sf-body.is-toyoshima #sf-intercom-link,
-.sf-body.is-toyoshima #sf-pro-shelly-failsafe,
-.sf-body.is-toyoshima #sf-pro-shelly-cold,
-.sf-body.is-toyoshima #sf-pro-shelly-manual,
-.sf-body.is-toyoshima #sf-pro-shelly-script,
-.sf-body.is-toyoshima #sf-pro-shelly-auto,
-.sf-body.is-toyoshima #sf-pro-shelly-host,
-.sf-body.is-toyoshima #sf-pro-shelly-cloud,
-.sf-body.is-toyoshima #sf-pro-shelly-auth,
-.sf-body.is-toyoshima #sf-pro-shelly-cooldown {
+/* 豊島邸 · インターホン個別は非表示。Shelly は全物件で出す */
+.sf-body.is-toyoshima #sf-intercom-link {
   display: none !important;
 }
 

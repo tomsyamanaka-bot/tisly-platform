@@ -1210,7 +1210,7 @@ homeRouter.get("/hardware/shelly-failsafe", (req, res) => {
     const cfg = getHomeShellyFailsafeV1(siteId);
     res.json({
       ok: true,
-      siteId,
+      siteId: cfg.siteId || siteId,
       failsafe: maskHomeShellyFailsafeV1(cfg),
     });
   } catch (err) {
@@ -1392,9 +1392,9 @@ homeRouter.put("/hardware/shelly-failsafe", (req, res) => {
     const cfg = updateHomeShellyFailsafeV1(siteId, patch);
     res.json({
       ok: true,
-      siteId,
+      siteId: cfg.siteId || siteId,
       failsafe: maskHomeShellyFailsafeV1(cfg),
-      message: "電源フェイルセーフ設定を保存しました",
+      message: "Shelly連携を保存しました",
     });
   } catch (err) {
     res.status(400).json({

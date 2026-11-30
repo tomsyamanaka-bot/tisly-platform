@@ -246,6 +246,8 @@ async function buildFullHealthResponse() {
     },
     demoMode: config.demoMode,
     infraCare: infraCarePublicViewV1(),
+    shellyCloudRelayLive:
+      String(process.env.NODE_ENV || "").trim() !== "test",
   };
 }
 

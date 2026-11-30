@@ -45,9 +45,12 @@ const {
   SHELLY_CLOUD_REBOOT_OK_MESSAGE_V1,
   SHELLY_FAILSAFE_MAX_RETRIES_V1,
   buildShellyCloudOffTimerBodyV1,
+  canonicalShellySiteIdV1,
   explainShellyCloudRelayResponseV1,
+  getHomeShellyFailsafeV1,
   maybeTriggerShellyAutoRebootV1,
   maskHomeShellyFailsafeV1,
+  purgeLeakedShellyConfigsV1,
   resolveShellyCloudControlV1,
   runShellyColdPowerCycleFromConfigV1,
   sanitizeShellyServerUriV1,
@@ -361,11 +364,21 @@ describe("infra-care backup ssl shelly", () => {
     );
     const prevEnv = process.env.NODE_ENV;
     const prevMode = process.env.SHELLY_MODE;
+    const prevDry = process.env.SHELLY_DRY_RUN;
     const originalFetch = globalThis.fetch;
     const calls: Array<{ url: string; body: string }> = [];
     try {
       process.env.NODE_ENV = "production";
       process.env.SHELLY_MODE = "mock";
+      process.env.SHELLY_DRY_RUN = "1";
+      assert.equal(
+        shellyCloudRelayIsDryRunV1({
+          nodeEnv: "production",
+          hasTestFetcher: false,
+          shellyDryRunEnv: "1",
+        }),
+        false
+      );
       setShellyCloudFetchForTestV1(null);
       updateHomeShellyFailsafeV1(SITE, {
         shellyEnabled: true,
@@ -406,6 +419,8 @@ describe("infra-care backup ssl shelly", () => {
       process.env.NODE_ENV = prevEnv;
       if (prevMode === undefined) delete process.env.SHELLY_MODE;
       else process.env.SHELLY_MODE = prevMode;
+      if (prevDry === undefined) delete process.env.SHELLY_DRY_RUN;
+      else process.env.SHELLY_DRY_RUN = prevDry;
       setShellyCloudFetchForTestV1(null);
     }
   });
@@ -451,12 +466,158 @@ describe("infra-care backup ssl shelly", () => {
       ),
       "utf8"
     );
-    assert.match(tools, /dryRun:\s*false/);
+    assert.doesNotMatch(tools, /dryRun:\s*true/);
+    assert.match(tools, /currentShellySiteId/);
     assert.match(tools, /tisly_admin_token/);
     assert.match(tools, /function sanitizeShellyServerUri/);
     assert.match(tools, /Shelly連携がOFFのため送信しません/);
     assert.match(tools, /5秒後に自動復帰します/);
     assert.doesNotMatch(customer, /dryRun:\s*false/);
+  });
+
+  it("shows one Shelly card for every property", () => {
+    const html = fs.readFileSync(
+      path.join(publicDir, "security-v1.html"),
+      "utf8"
+    );
+    const css = fs.readFileSync(
+      path.join(
+        publicDir,
+        "css/features/security/toyoshima-security-v1.css"
+      ),
+      "utf8"
+    );
+    const tools = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/security-floor-pro-tools-v1.js"
+      ),
+      "utf8"
+    );
+    const operator = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/security-floor-operator-v1.js"
+      ),
+      "utf8"
+    );
+    assert.equal(html.match(/id="sf-shelly-link"/g)?.length, 1);
+    assert.doesNotMatch(html, /電源フェイルセーフ設定/);
+    assert.doesNotMatch(css, /#sf-shelly-link/);
+    assert.match(operator, /link\.hidden = false/);
+    const sites = [
+      ["SEC-JP-ITABASHI-LIVE", "HOME-JP-ITABASHI-LIVE"],
+      ["TOMS001", "HOME-JP-ITABASHI-LIVE"],
+      ["SEC-JP-TOYOSHIMA-001", "HOME-JP-TOYOSHIMA"],
+      ["SEC-JP-RYUGASAKI-001", "HOME-JP-RYUGASAKI"],
+      ["WASHMATE001", "HOME-JP-RYUGASAKI"],
+      ["SEC-JP-KEEPRISING-001", "HOME-JP-KEEPRISING"],
+    ] as const;
+    for (const [from, to] of sites) {
+      assert.match(tools, new RegExp(from));
+      assert.equal(canonicalShellySiteIdV1(from), to);
+    }
+    const future = canonicalShellySiteIdV1("SEC-JP-FUTURE-001");
+    assert.equal(future, "SEC-JP-FUTURE-001");
+    assert.notEqual(future, "HOME-JP-ITABASHI-LIVE");
+  });
+
+  it("keeps Shelly settings on the selected property only", () => {
+    updateHomeShellyFailsafeV1("TOMS001", {
+      shellyEnabled: true,
+      shellyDeviceId: "dcda0ce31a38",
+      shellyServerUri: " https://shelly-287-eu.shelly.cloud/ , ",
+      shellyChannel: 0,
+      shellyAuthKey: "itabashi-secret",
+    });
+    updateHomeShellyFailsafeV1("SEC-JP-RYUGASAKI-001", {
+      shellyEnabled: false,
+      shellyDeviceId: "",
+      shellyServerUri: "",
+      shellyAuthKey: "",
+    });
+    updateHomeShellyFailsafeV1("SEC-JP-TOYOSHIMA-001", {
+      shellyEnabled: true,
+      shellyDeviceId: "toyoshima-own",
+      shellyServerUri: "https://shelly-9-eu.shelly.cloud/",
+      shellyChannel: 1,
+      shellyAuthKey: "toyoshima-secret",
+    });
+    const ita = getHomeShellyFailsafeV1("HOME-JP-ITABASHI-LIVE");
+    assert.equal(ita.siteId, "HOME-JP-ITABASHI-LIVE");
+    assert.equal(ita.shellyEnabled, true);
+    assert.equal(ita.shellyDeviceId, "dcda0ce31a38");
+    assert.equal(ita.shellyServerUri, "https://shelly-287-eu.shelly.cloud");
+    assert.equal(ita.shellyChannel, 0);
+    assert.equal(ita.shellyAuthKey, "itabashi-secret");
+    const ryu = getHomeShellyFailsafeV1("HOME-JP-RYUGASAKI");
+    assert.equal(ryu.siteId, "HOME-JP-RYUGASAKI");
+    assert.equal(ryu.shellyEnabled, false);
+    assert.equal(ryu.shellyDeviceId, "");
+    assert.equal(ryu.shellyServerUri, "");
+    assert.equal(ryu.shellyAuthKey, "");
+    const toy = getHomeShellyFailsafeV1("HOME-JP-TOYOSHIMA");
+    assert.equal(toy.shellyEnabled, true);
+    assert.equal(toy.shellyDeviceId, "toyoshima-own");
+    assert.equal(toy.shellyChannel, 1);
+    assert.notEqual(toy.shellyAuthKey, "itabashi-secret");
+    const keep = getHomeShellyFailsafeV1("SEC-JP-KEEPRISING-001");
+    assert.equal(keep.siteId, "HOME-JP-KEEPRISING");
+    assert.equal(keep.shellyEnabled, false);
+    assert.equal(keep.shellyDeviceId, "");
+    assert.equal(keep.shellyServerUri, "");
+  });
+
+  it("clears leaked Itabashi Shelly rows on other sites", async () => {
+    updateHomeShellyFailsafeV1("HOME-JP-ITABASHI-LIVE", {
+      shellyEnabled: true,
+      shellyDeviceId: "dcda0ce31a38",
+      shellyServerUri: "https://shelly-287-eu.shelly.cloud",
+      shellyChannel: 0,
+      shellyAuthKey: "keep-me",
+    });
+    const { getDatabase } = await import("../src/db/database.js");
+    const leaked = {
+      siteId: "SEC-JP-RYUGASAKI-001",
+      autoRebootEnabled: false,
+      shellyEnabled: false,
+      shellyHost: "",
+      shellyServerUri: "https://shelly-287-eu.shelly.cloud",
+      shellyCloudId: "dcda0ce31a38",
+      shellyDeviceId: "dcda0ce31a38",
+      shellyChannel: 0,
+      shellyAuthKey: "leaked-key",
+      cooldownMinutes: 30,
+      autoKickCount: 0,
+      lastAutoRebootAt: null,
+      updatedAt: new Date().toISOString(),
+    };
+    getDatabase()
+      .prepare(
+        `INSERT INTO home_shelly_failsafe_v1 (site_id, config_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(site_id) DO UPDATE SET
+           config_json = excluded.config_json,
+           updated_at = excluded.updated_at`
+      )
+      .run(
+        "SEC-JP-RYUGASAKI-001",
+        JSON.stringify(leaked),
+        leaked.updatedAt
+      );
+    const cleared = purgeLeakedShellyConfigsV1();
+    assert.ok(cleared.includes("HOME-JP-RYUGASAKI"));
+    const ryu = getHomeShellyFailsafeV1("SEC-JP-RYUGASAKI-001");
+    assert.equal(ryu.shellyEnabled, false);
+    assert.equal(ryu.shellyDeviceId, "");
+    assert.equal(ryu.shellyAuthKey, "");
+    assert.equal(ryu.shellyServerUri, "");
+    const ita = getHomeShellyFailsafeV1("TOMS001");
+    assert.equal(ita.shellyEnabled, true);
+    assert.equal(ita.shellyDeviceId, "dcda0ce31a38");
+    assert.equal(ita.shellyServerUri, "https://shelly-287-eu.shelly.cloud");
+    assert.equal(ita.shellyChannel, 0);
+    assert.equal(ita.shellyAuthKey, "keep-me");
   });
 
   it("appends the infra-care knowledge seed without dropping it", async () => {

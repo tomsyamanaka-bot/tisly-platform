@@ -27,6 +27,11 @@ const SF_HOME_SITE_MAP = {
   "HOME-JP-KEEPRISING": "HOME-JP-KEEPRISING",
   KEEPRISING001: "HOME-JP-KEEPRISING",
   keeprising: "HOME-JP-KEEPRISING",
+  "SEC-JP-RYUGASAKI-001": "HOME-JP-RYUGASAKI",
+  "HOME-JP-RYUGASAKI": "HOME-JP-RYUGASAKI",
+  WASHMATE001: "HOME-JP-RYUGASAKI",
+  RYUGASAKI001: "HOME-JP-RYUGASAKI",
+  ryugasaki: "HOME-JP-RYUGASAKI",
 };
 
 /** 実機ラベル（内部 ID 非表示） */
@@ -137,7 +142,11 @@ export function resolveHomeSiteId(securitySiteId) {
   ) {
     return DEFAULT_HOME_SITE;
   }
-  if (id.startsWith("HOME-JP-")) return id;
+  if (upper.includes("RYUGASAKI") || upper.includes("WASHMATE")) {
+    return "HOME-JP-RYUGASAKI";
+  }
+  if (upper.includes("KEEPRISING")) return "HOME-JP-KEEPRISING";
+  if (id.startsWith("HOME-JP-") || id.startsWith("SEC-")) return id;
   return DEFAULT_HOME_SITE;
 }
 

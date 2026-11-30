@@ -104,11 +104,23 @@ export function setShellyCloudFetchForTestV1(
 export function shellyCloudRelayIsDryRunV1(input?: {
   nodeEnv?: string;
   hasTestFetcher?: boolean;
+  shellyDryRunEnv?: string;
 }): boolean {
-  const nodeEnv = input?.nodeEnv ?? process.env.NODE_ENV ?? "";
   const hasTestFetcher =
     input?.hasTestFetcher ?? cloudFetchForTest != null;
   if (hasTestFetcher) return false;
+  const nodeEnv = String(
+    input?.nodeEnv ?? process.env.NODE_ENV ?? ""
+  ).trim();
+  // SHELLY_DRY_RUN と SHELLY_MODE は
+  // 本番のクラウド送信を止めない。
+  // 自動テストの NODE_ENV だけ予行。
+  void (
+    input?.shellyDryRunEnv ??
+    process.env.SHELLY_DRY_RUN ??
+    process.env.SHELLY_MODE ??
+    ""
+  );
   return nodeEnv === "test";
 }
 
@@ -118,8 +130,7 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function ensureTableV1(): void {
-  if (tableReady) return;
+function createShellyTableV1(): void {
   getDatabase().exec(`
     CREATE TABLE IF NOT EXISTS home_shelly_failsafe_v1 (
       site_id TEXT PRIMARY KEY,
@@ -127,7 +138,15 @@ function ensureTableV1(): void {
       updated_at TEXT NOT NULL
     )
   `);
+}
+
+function ensureTableV1(): void {
+  if (tableReady) return;
+  createShellyTableV1();
   tableReady = true;
+  if (String(process.env.NODE_ENV || "").trim() !== "test") {
+    purgeLeakedShellyConfigsV1();
+  }
 }
 
 function clampCooldownMin(value: unknown, fallback: number): number {
@@ -158,6 +177,77 @@ export function sanitizeShellyServerUriV1(raw: unknown): string {
     .trim()
     .replace(/[\s,\/]+$/g, "")
     .trim();
+}
+
+/** 板橋自宅の Shelly 保存キー */
+export const SHELLY_ITABASHI_SITE_V1 = "HOME-JP-ITABASHI-LIVE";
+/** 豊島邸の Shelly 保存キー */
+export const SHELLY_TOYOSHIMA_SITE_V1 = "HOME-JP-TOYOSHIMA";
+/** 龍ヶ崎店の Shelly 保存キー */
+export const SHELLY_RYUGASAKI_SITE_V1 = "HOME-JP-RYUGASAKI";
+/** Keep Rising の Shelly 保存キー */
+export const SHELLY_KEEPRISING_SITE_V1 = "HOME-JP-KEEPRISING";
+/**
+ * 板橋自宅に登録済みのデバイス。
+ * 他物件へ写った行だけを空に戻す。
+ */
+export const SHELLY_ITABASHI_DEVICE_V1 = "dcda0ce31a38";
+
+const SHELLY_SITE_ALIAS_V1: Record<string, string> = {
+  "SEC-JP-ITABASHI-LIVE": SHELLY_ITABASHI_SITE_V1,
+  "HOME-JP-ITABASHI-LIVE": SHELLY_ITABASHI_SITE_V1,
+  TOMS001: SHELLY_ITABASHI_SITE_V1,
+  HOME001: SHELLY_ITABASHI_SITE_V1,
+  "SEC-JP-TOYOSHIMA-001": SHELLY_TOYOSHIMA_SITE_V1,
+  "SEC-JP-TOSHIMA-001": SHELLY_TOYOSHIMA_SITE_V1,
+  "HOME-JP-TOYOSHIMA": SHELLY_TOYOSHIMA_SITE_V1,
+  "HOME-JP-TOSHIMA": SHELLY_TOYOSHIMA_SITE_V1,
+  TOYOSHIMA001: SHELLY_TOYOSHIMA_SITE_V1,
+  TOSHIMA001: SHELLY_TOYOSHIMA_SITE_V1,
+  "SEC-JP-RYUGASAKI-001": SHELLY_RYUGASAKI_SITE_V1,
+  "HOME-JP-RYUGASAKI": SHELLY_RYUGASAKI_SITE_V1,
+  WASHMATE001: SHELLY_RYUGASAKI_SITE_V1,
+  RYUGASAKI001: SHELLY_RYUGASAKI_SITE_V1,
+  "SEC-JP-KEEPRISING-001": SHELLY_KEEPRISING_SITE_V1,
+  "HOME-JP-KEEPRISING": SHELLY_KEEPRISING_SITE_V1,
+  KEEPRISING001: SHELLY_KEEPRISING_SITE_V1,
+  RISING001: SHELLY_KEEPRISING_SITE_V1,
+};
+
+/**
+ * 物件ごとの保存キー。
+ * 別名は同じ物件へ寄せ、
+ * 未知の物件は板橋へ混ぜない。
+ */
+export function canonicalShellySiteIdV1(siteId: string): string {
+  const raw = String(siteId || "").trim();
+  if (!raw) return "";
+  if (SHELLY_SITE_ALIAS_V1[raw]) return SHELLY_SITE_ALIAS_V1[raw];
+  const upper = raw.toUpperCase();
+  if (SHELLY_SITE_ALIAS_V1[upper]) return SHELLY_SITE_ALIAS_V1[upper];
+  if (upper.includes("RYUGASAKI") || upper.includes("WASHMATE")) {
+    return SHELLY_RYUGASAKI_SITE_V1;
+  }
+  if (upper.includes("KEEPRISING")) return SHELLY_KEEPRISING_SITE_V1;
+  if (upper.includes("TOYOSHIMA") || upper.includes("TOSHIMA")) {
+    return SHELLY_TOYOSHIMA_SITE_V1;
+  }
+  if (
+    upper.includes("ITABASHI") ||
+    upper === "TOMS001" ||
+    upper === "HOME001"
+  ) {
+    return SHELLY_ITABASHI_SITE_V1;
+  }
+  return raw;
+}
+
+function shellyDeviceKeyV1(deviceId: string): string {
+  return String(deviceId || "").trim().toLowerCase();
+}
+
+function isItabashiShellyDeviceV1(deviceId: string): boolean {
+  return shellyDeviceKeyV1(deviceId) === SHELLY_ITABASHI_DEVICE_V1;
 }
 
 function defaultConfigV1(siteId: string): HomeShellyFailsafeConfigV1 {
@@ -227,11 +317,120 @@ function persistV1(cfg: HomeShellyFailsafeConfigV1): void {
     .run(cfg.siteId, JSON.stringify(cfg), cfg.updatedAt);
 }
 
+function deleteShellyRowV1(siteId: string): void {
+  const sid = String(siteId || "").trim();
+  if (!sid) return;
+  getDatabase()
+    .prepare(`DELETE FROM home_shelly_failsafe_v1 WHERE site_id = ?`)
+    .run(sid);
+}
+
+function readShellyRowsV1(): Array<{
+  siteId: string;
+  config: HomeShellyFailsafeConfigV1;
+}> {
+  createShellyTableV1();
+  const rows = getDatabase()
+    .prepare(
+      `SELECT site_id, config_json FROM home_shelly_failsafe_v1`
+    )
+    .all() as Array<{ site_id: string; config_json: string }>;
+  return rows.map((row) => {
+    const siteId = String(row.site_id || "");
+    try {
+      return {
+        siteId,
+        config: parseConfigV1(siteId, JSON.parse(row.config_json)),
+      };
+    } catch {
+      return { siteId, config: defaultConfigV1(siteId) };
+    }
+  });
+}
+
+/**
+ * 板橋のデバイスが他物件に
+ * 写っている行を OFF・空欄へ戻す。
+ * 板橋自宅の認証キーは残す。
+ */
+export function purgeLeakedShellyConfigsV1(): string[] {
+  createShellyTableV1();
+  tableReady = true;
+  const rows = readShellyRowsV1();
+  const cleared: string[] = [];
+  const canonicalRow = rows.find(
+    (row) => row.siteId === SHELLY_ITABASHI_SITE_V1
+  );
+  const keeperExisted = Boolean(canonicalRow);
+  let keeper = canonicalRow
+    ? { ...canonicalRow.config, siteId: SHELLY_ITABASHI_SITE_V1 }
+    : defaultConfigV1(SHELLY_ITABASHI_SITE_V1);
+  let keeperDirty = false;
+  for (const row of rows) {
+    const device = row.config.shellyDeviceId || row.config.shellyCloudId;
+    if (!isItabashiShellyDeviceV1(device)) continue;
+    if (!keeper.shellyServerUri && row.config.shellyServerUri) {
+      keeper.shellyServerUri = row.config.shellyServerUri;
+      keeperDirty = true;
+    }
+    if (!keeper.shellyAuthKey && row.config.shellyAuthKey) {
+      keeper.shellyAuthKey = row.config.shellyAuthKey;
+      keeperDirty = true;
+    }
+    if (!keeper.shellyDeviceId && device) {
+      const id = device.trim();
+      keeper.shellyDeviceId = id;
+      keeper.shellyCloudId = id;
+      keeper.shellyChannel = row.config.shellyChannel;
+      if (!keeperExisted) {
+        keeper.shellyEnabled = row.config.shellyEnabled;
+        keeper.autoRebootEnabled = row.config.shellyEnabled;
+      }
+      keeperDirty = true;
+    }
+  }
+  if (keeperDirty) {
+    keeper.siteId = SHELLY_ITABASHI_SITE_V1;
+    keeper.updatedAt = nowIso();
+    persistV1(keeper);
+  }
+  const canonicalDevice = new Map<string, string>();
+  for (const row of rows) {
+    const canon = canonicalShellySiteIdV1(row.siteId);
+    if (row.siteId !== canon) continue;
+    canonicalDevice.set(
+      canon,
+      row.config.shellyDeviceId || row.config.shellyCloudId || ""
+    );
+  }
+  for (const row of rows) {
+    const canon = canonicalShellySiteIdV1(row.siteId);
+    const device = row.config.shellyDeviceId || row.config.shellyCloudId;
+    if (canon === SHELLY_ITABASHI_SITE_V1) {
+      if (row.siteId !== SHELLY_ITABASHI_SITE_V1) {
+        deleteShellyRowV1(row.siteId);
+      }
+      continue;
+    }
+    if (!isItabashiShellyDeviceV1(device)) continue;
+    if (row.siteId !== canon) deleteShellyRowV1(row.siteId);
+    const stored = canonicalDevice.get(canon) || "";
+    const ownLeak =
+      row.siteId === canon ||
+      !stored ||
+      isItabashiShellyDeviceV1(stored);
+    if (!ownLeak) continue;
+    persistV1(defaultConfigV1(canon));
+    if (!cleared.includes(canon)) cleared.push(canon);
+  }
+  return cleared;
+}
+
 /** 物件の Shelly フェイルセーフ設定を取得 */
 export function getHomeShellyFailsafeV1(
   siteId: string
 ): HomeShellyFailsafeConfigV1 {
-  const sid = String(siteId || "").trim();
+  const sid = canonicalShellySiteIdV1(String(siteId || "").trim());
   if (!sid) return defaultConfigV1("");
   ensureTableV1();
   const row = getDatabase()
@@ -252,7 +451,7 @@ export function updateHomeShellyFailsafeV1(
   siteId: string,
   patch: HomeShellyFailsafePatchV1
 ): HomeShellyFailsafeConfigV1 {
-  const sid = String(siteId || "").trim();
+  const sid = canonicalShellySiteIdV1(String(siteId || "").trim());
   if (!sid) throw new Error("siteId required");
   const current = getHomeShellyFailsafeV1(sid);
   const enabled =
