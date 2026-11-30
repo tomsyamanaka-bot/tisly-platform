@@ -10,6 +10,7 @@ import {
   observeSensorHitV1,
   type SensorGateV1,
 } from "./home-ops-safety-v1.js";
+import { chatterProtectBlocksCustomerPushV1 } from "./home-chatter-protect-v1.js";
 
 async function pushStaffV1(input: {
   siteId: string;
@@ -41,6 +42,9 @@ export async function applySensorPushGateV1(input: {
   nowMs?: number;
 }): Promise<SensorGateV1> {
   const gate = observeSensorHitV1(input);
+  if (chatterProtectBlocksCustomerPushV1(input.siteId, input.di)) {
+    gate.allowCustomerPush = false;
+  }
   if (gate.logMessage) {
     try {
       recordSystemLogV1({

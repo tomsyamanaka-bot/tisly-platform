@@ -6,8 +6,13 @@ Keep Rising のセンサーとリレー。
 
 import time
 
+try:
+    from lib.tisly_chatter_guard import ChatterGuard
+except ImportError:
+    ChatterGuard = None
+
 # 版番号は直下 npm run build が揃える
-FIRMWARE_LOGIC_VERSION = "1.2.79"
+FIRMWARE_LOGIC_VERSION = "1.2.81"
 
 DI_DEBOUNCE_MS = 50
 HEARTBEAT_INTERVAL_SEC = 300
@@ -202,10 +207,34 @@ class DiDebouncer:
             return None
         prev = bool(self.stable.get(ch, False))
         if active == prev:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
         if self.candidate.get(ch) != active:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
@@ -220,6 +249,7 @@ class KeepRisingController:
 
     def __init__(self, confirm_ms=DI_DEBOUNCE_MS):
         self.debouncer = DiDebouncer(confirm_ms)
+        self.chatter = ChatterGuard() if ChatterGuard else None
         self.inputs = {1: False, 2: False, 3: False, 4: False}
         self.hold_until = {ch: None for ch in OUTPUT_CHANNELS}
         self.force_until = {ch: None for ch in OUTPUT_CHANNELS}
@@ -516,12 +546,15 @@ class KeepRisingController:
         events = []
         open_now = self.schedule_open(utc_sec)
         mode = getattr(self, "guard_mode", "away")
+        self._watch_chatter(levels, now_ms)
         for ch in (1, 2, 3, 4):
             active = bool((levels or {}).get(ch, False))
             changed = self.debouncer.update(ch, active, now_ms)
             if changed is None:
                 continue
             self.inputs[ch] = bool(changed)
+            if self._chatter_blocks(ch):
+                continue
             if mode == "disarmed":
                 continue
             outputs = []
@@ -532,7 +565,38 @@ class KeepRisingController:
                 if self.outputs_allowed(open_now):
                     outputs = self.arm(plan, now_ms, False)
             events.append(self.build_event(ch, bool(changed), open_now, outputs))
+        if self._chatter_blocks(None):
+            for ch in list(self.hold_until.keys()):
+                if self.force_until.get(ch):
+                    continue
+                self.hold_until[ch] = None
         return events
+
+    def _watch_chatter(self, levels, now_ms):
+        """50ms デバウンスは変えない。捨てた揺れと 15 秒張り付きだけ見る。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        for ch in (1, 2, 3, 4):
+            try:
+                guard.note_level(
+                    ch, now_ms, bool((levels or {}).get(ch, False))
+                )
+            except Exception:
+                continue
+        try:
+            guard.drain_aborts(self.debouncer, now_ms)
+        except Exception:
+            pass
+
+    def _chatter_blocks(self, ch=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return False
+        try:
+            return bool(guard.relays_paused(ch))
+        except Exception:
+            return False
 
     def build_event(self, channel, active, schedule_open, outputs):
         """VPS へ渡す検知。出力判断は済み。"""

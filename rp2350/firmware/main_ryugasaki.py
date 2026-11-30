@@ -440,6 +440,79 @@ def _hold(wdt):
         time.sleep(1)
 
 
+def _flush_chatter_protect(ctrl):
+    """退避の開始と復帰だけを社内向けに送る。"""
+    guard = getattr(ctrl, "chatter", None)
+    if guard is None:
+        return
+    try:
+        events = guard.take_events()
+    except Exception:
+        return
+    if not events:
+        return
+    failed = []
+    names = getattr(ctrl, "inputs", {})
+    for event in events:
+        try:
+            di = int(event.get("di") or 0)
+        except Exception:
+            di = 0
+        try:
+            sensor = logic.DI_NAMES.get(di, "DI{}".format(di))
+        except Exception:
+            sensor = "DI{}".format(di)
+        try:
+            import json
+            body = json.dumps({
+                "siteId": cfg.SITE_ID,
+                "deviceId": cfg.DEVICE_ID,
+                "di": di,
+                "sensorName": sensor,
+                "phase": event.get("phase") or "",
+                "reason": event.get("reason") or "",
+            })
+        except Exception:
+            body = "{}"
+        if urequests is None:
+            failed.append(event)
+            continue
+        url = "{}{}".format(cfg.API_BASE, "/api/home/v1/chatter-protect")
+        headers = {
+            "Content-Type": "application/json",
+            "X-Remote-Test-Token": cfg.REMOTE_TEST_TOKEN,
+        }
+        res = None
+        _kick()
+        try:
+            import socket
+            socket.setdefaulttimeout(3)
+        except Exception:
+            pass
+        try:
+            try:
+                res = urequests.post(url, data=body, headers=headers, timeout=3)
+            except TypeError:
+                res = urequests.post(url, data=body, headers=headers)
+            if res.status_code >= 400:
+                failed.append(event)
+        except Exception as exc:
+            print("[ryugasaki] chatter", exc)
+            failed.append(event)
+        finally:
+            _kick()
+            if res is not None:
+                try:
+                    res.close()
+                except Exception:
+                    pass
+    if failed:
+        try:
+            guard.restore_events(failed)
+        except Exception:
+            pass
+
+
 def enqueue_events(events):
     """変化を捨てず、送信できるまで残す。"""
     for event in events:
@@ -528,7 +601,11 @@ def confirm_input_events(ctrl, inputs, now):
         if bool(levels[ch]) != bool(ctrl.inputs.get(ch, False)):
             pending = True
     if not pending:
-        return []
+        try:
+            now = time.ticks_ms()
+        except Exception:
+            now = 0
+        return ctrl.poll_inputs(read_levels(inputs), now)
     left = 50
     while left > 0:
         _kick()
@@ -556,6 +633,7 @@ def _service_once(ctrl, inputs, outputs, wdt, next_cmd, next_hb):
             events = []
         if events:
             enqueue_events(events)
+        _flush_chatter_protect(ctrl)
         try:
             flush_one_event()
         except Exception as exc:

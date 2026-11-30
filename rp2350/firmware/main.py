@@ -562,6 +562,136 @@ def read_di_state(di):
 
 
 
+def _note_chatter_level(di, state):
+
+    if _security is None:
+
+        return
+
+    try:
+
+        _security.note_chatter_level(di, time.ticks_ms(), state)
+
+    except Exception:
+
+        pass
+
+
+
+def _note_chatter_abort(di):
+
+    if _security is None:
+
+        return
+
+    try:
+
+        _security._note_chatter_abort(di, time.ticks_ms())
+
+    except Exception:
+
+        pass
+
+
+
+def _flush_chatter_protect():
+
+    """退避の開始と復帰を社内へ1回送る。電気錠は切らない。"""
+
+    if _security is None:
+
+        return
+
+    guard = getattr(_security, "chatter", None)
+
+    if guard is None:
+
+        return
+
+    try:
+
+        events = guard.take_events()
+
+    except Exception:
+
+        return
+
+    if not events:
+
+        return
+
+    failed = []
+
+    for event in events:
+
+        if event.get("phase") == "enter":
+
+            try:
+
+                _security.silence_for_chatter()
+
+            except Exception:
+
+                pass
+
+        try:
+
+            di = int(event.get("di") or 0)
+
+        except Exception:
+
+            di = 0
+
+        try:
+
+            sensor = _security.chatter_sensor_name(di)
+
+        except Exception:
+
+            sensor = "DI{}".format(di)
+
+        payload = {
+
+            "siteId": getattr(config, "SITE_ID", ""),
+
+            "deviceId": getattr(config, "DEVICE_ID", ""),
+
+            "di": di,
+
+            "sensorName": sensor,
+
+            "phase": event.get("phase") or "",
+
+            "reason": event.get("reason") or "",
+
+        }
+
+        status = 0
+
+        try:
+
+            _text, status = http_post("/api/home/v1/chatter-protect", payload)
+
+        except Exception:
+
+            status = 0
+
+        if not status or int(status) < 200 or int(status) >= 300:
+
+            failed.append(event)
+
+    if failed:
+
+        try:
+
+            guard.restore_events(failed)
+
+        except Exception:
+
+            pass
+
+
+
 def poll_inputs():
 
     """DI1〜DI8をデバウンスして更新（既定 50ms・確定は security_light 側）。"""
@@ -578,11 +708,17 @@ def poll_inputs():
 
         key = str(di)
 
+        _note_chatter_level(di, state)
+
         if input_states[key] != state:
 
             time.sleep_ms(debounce_ms)
 
             if read_di_state(di) != state:
+
+                _note_chatter_abort(di)
+
+                _note_chatter_level(di, read_di_state(di))
 
                 continue
 
@@ -1509,6 +1645,8 @@ async def async_main():
         if edges:
 
             handle_security_di_edges(edges)
+
+        _flush_chatter_protect()
 
         if changed:
 

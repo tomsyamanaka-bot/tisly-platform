@@ -2619,6 +2619,44 @@ export const LAN_FLAP_KNOWLEDGE_TITLES = [
   "【死活監視強化】5分周期内のLAN瞬断即時報告・短時間再起動自動検知仕様（社内/app専用）",
 ] as const;
 
+export const CHATTER_PROTECT_KNOWLEDGE_TITLES = [
+  "【自動保護】連続チャタリングのサイレント退避と社内メンテナンス通知",
+] as const;
+
+/** 連続チャタリングの自動保護（末尾追記） */
+export const MOCK_CHATTER_PROTECT_ITEMS: KnowledgeItem[] = [
+  {
+    id: "kn-seed-chatter-protect-001",
+    title: CHATTER_PROTECT_KNOWLEDGE_TITLES[0],
+    summary:
+      "RP2350が10分に5回の捨て揺れ、または15秒の張り付きを見ると、センサー連動のリレーを止める。社内の /app だけへ1回知らせ、お客様の Push は出さない。15分正常で戻る。",
+    genre: "IOT関連",
+    tags: [
+      "#チャタリング",
+      "#自動保護",
+      "#サイレント退避",
+      "#社内通知",
+      "#RP2350",
+      "#TiSLY_Core",
+    ],
+    pdf_url: null,
+    createdAt: "2026-11-30T03:00:00.000Z",
+    body: [
+      "デバウンス時間は変えない。豊島邸は100ms、他現場の標準は50ms。",
+      "数えるのは、デバウンスで確定する前に消えた揺れだけ。",
+      "15秒ONのままなら張り付きとして退避する。",
+      "退避中はセンサー連動のリレーとお客様へのセンサーPushを止める。",
+      "手動操作と板橋自宅の電気錠は残す。",
+      "社内Pushは「【TiSLY保守】メンテナンス推奨（自動保護発動）」。同じ退避は1回。",
+      "社内履歴は「🔧 要メンテナンス（自動保護発動中）」。",
+      "社内画面は「🔧 要メンテナンス（連続チャタリング保護中・15分正常で自動復帰）」。",
+      "お客様画面は「🛡️ 自動保護モード中（TOMS保守センターへ点検連携済み）」。通知音は鳴らさない。",
+      "15分、揺れも張り付きも無いと復帰し、次の退避からまた1回送れる。",
+      "外部の天気APIは使わない。",
+    ].join("\n"),
+  },
+];
+
 /** LAN瞬断と短時間再起動（末尾追記。社内だけ） */
 export const MOCK_LAN_FLAP_ITEMS: KnowledgeItem[] = [
   {

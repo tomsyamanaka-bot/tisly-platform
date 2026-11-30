@@ -126,6 +126,8 @@ export function classifyStaffEventClassV1(
     name.includes("ops_cabinet_danger") ||
     name.includes("ops_wdt_frequent") ||
     name.includes("ops_sensor_flood") ||
+    name.includes("ops_chatter_protect") ||
+    name.includes("chatter_protect") ||
     name.includes("lan_flap") ||
     name.includes("short_reboot") ||
     name.includes("ssl_cert") ||
@@ -162,7 +164,8 @@ function keepsLockTitleV1(title: string): boolean {
   const text = String(title || "").trim();
   return (
     text.startsWith("【再起動】") ||
-    text.startsWith("【LAN瞬断】")
+    text.startsWith("【LAN瞬断】") ||
+    text.startsWith("【TiSLY保守】")
   );
 }
 

@@ -148,6 +148,7 @@ securityFloorRouter.get("/history", (req, res) => {
     homeSiteId: homeSiteId || null,
     includeMock,
     limit: Number(req.query.limit ?? 50),
+    viewer: profile ? "customer" : "staff",
   });
   res.json(history);
 });

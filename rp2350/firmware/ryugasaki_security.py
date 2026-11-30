@@ -9,7 +9,7 @@ DI3 バックヤード人感は通知専用。
 """
 
 # 版番号は直下 npm run build が揃える
-FIRMWARE_LOGIC_VERSION = "1.2.79"
+FIRMWARE_LOGIC_VERSION = "1.2.81"
 
 DI_DEBOUNCE_MS = 50
 HEARTBEAT_INTERVAL_SEC = 300
@@ -32,6 +32,11 @@ try:
     import time
 except ImportError:
     time = None
+
+try:
+    from lib.tisly_chatter_guard import ChatterGuard
+except ImportError:
+    ChatterGuard = None
 
 
 def ticks_diff(now_ms, then_ms):
@@ -83,10 +88,34 @@ class DiDebouncer:
             return None
         prev = bool(self.stable.get(ch, False))
         if active == prev:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
         if self.candidate.get(ch) != active:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
@@ -106,6 +135,7 @@ class RyugasakiController:
         self.di3_confirm_ms = 1000
         self.do_seconds = {1: 15, 2: 15}
         self.hold_until = {1: None, 2: None}
+        self.chatter = ChatterGuard() if ChatterGuard else None
 
     def update_timing(self, di3_confirm_ms=None, do1_sec=None, do2_sec=None):
         """顧客詳細設定を実機の待ち時間へ反映する。"""
@@ -135,6 +165,7 @@ class RyugasakiController:
         """
         before = dict(self.outputs)
         events = []
+        self._watch_chatter(levels, now_ms)
         for ch in (1, 2, 3):
             active = bool(levels.get(ch, False))
             confirm = self.di3_confirm_ms if ch == 3 else DI_DEBOUNCE_MS
@@ -144,11 +175,39 @@ class RyugasakiController:
             if changed is None:
                 continue
             self.inputs[ch] = bool(changed)
+            if self._chatter_blocks(ch):
+                continue
             events.append(self.build_event(ch, bool(changed)))
         if self.outputs != before:
             # 入力処理が出力を触ったら直ちに戻す
             self.outputs = before
         return events
+
+    def _watch_chatter(self, levels, now_ms):
+        """50ms デバウンスは変えない。捨てた揺れと 15 秒張り付きだけ見る。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        for ch in (1, 2, 3):
+            try:
+                guard.note_level(
+                    ch, now_ms, bool((levels or {}).get(ch, False))
+                )
+            except Exception:
+                continue
+        try:
+            guard.drain_aborts(self.debouncer, now_ms)
+        except Exception:
+            pass
+
+    def _chatter_blocks(self, ch=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return False
+        try:
+            return bool(guard.relays_paused(ch))
+        except Exception:
+            return False
 
     def build_event(self, channel, active):
         """VPS /event 用。出力指令フィールドは付けない。"""

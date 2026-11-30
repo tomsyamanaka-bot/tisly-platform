@@ -28,6 +28,11 @@ SILENT: 昼夜ともライトとフラッシュは出さない。
 import time
 
 try:
+    from lib.tisly_chatter_guard import ChatterGuard
+except ImportError:
+    ChatterGuard = None
+
+try:
     import uasyncio as asyncio
 except ImportError:
     import asyncio
@@ -121,7 +126,7 @@ BOARD_TEMP_FAN_OFF_C = 40.0
 # 照明 DO1〜DO3・解錠 CH1 は使わない
 FAN_CH = 8
 # ロジック版（OTA カード / heartbeat が参照）
-FIRMWARE_LOGIC_VERSION = "1.2.80"
+FIRMWARE_LOGIC_VERSION = "1.2.81"
 # リレー CH → GPIO（Waveshare RO1〜RO8 = GPIO17〜24）
 # 実際の machine.Pin 生成は main.py の BOARD_CH_GPIO。
 # ここは参照用の正の写しで、ズレ検知テストが参照する。
@@ -186,6 +191,7 @@ class ToyoshimaBaseController:
     def __init__(self, set_ch, send_event=None):
         self._set_ch = set_ch
         self._send_event = send_event
+        self.chatter = ChatterGuard() if ChatterGuard else None
         self._di_confirm_ms = DI_DEBOUNCE_MS
         self._debounce_di1_ms = DI_DEBOUNCE_MS
         self._debounce_di2_ms = DI_DEBOUNCE_MS
@@ -533,6 +539,9 @@ class ToyoshimaBaseController:
         追加の async 確認は HTTP ブロック中に欠落するため使わない。
         """
         if new_state == "on" and prev_state != "on":
+            if self._chatter_blocks(di):
+                self.log("DI{} silent retreat".format(di))
+                return
             if self._event_acked.get(di):
                 self.log("DI{} already notified this hold".format(di))
                 return
@@ -545,6 +554,51 @@ class ToyoshimaBaseController:
             self._confirm_gen[di] = self._confirm_gen.get(di, 0) + 1
             self._di_confirmed[di] = False
             self._event_acked[di] = False
+
+    def _chatter_blocks(self, di=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return False
+        try:
+            return bool(guard.relays_paused(di))
+        except Exception:
+            return False
+
+    def note_chatter_level(self, di, now_ms, active):
+        """張り付き判定。デバウンスミリ秒は変えない。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        try:
+            on = active == "on" or active is True
+            guard.note_level(di, now_ms, on)
+        except Exception:
+            pass
+
+    def _note_chatter_abort(self, di, now_ms=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        try:
+            stamp = time.ticks_ms() if now_ms is None else int(now_ms)
+        except Exception:
+            stamp = 0 if now_ms is None else int(now_ms)
+        try:
+            guard.note_abort(di, stamp)
+        except Exception:
+            pass
+
+    def chatter_sensor_name(self, di, building="main"):
+        if building == "detached":
+            if int(di) == 1:
+                return "道路側センサー"
+            if int(di) == 2:
+                return "通路側センサー"
+        if int(di) == 1:
+            return "赤外線ビーム（遠）"
+        if int(di) == 2:
+            return "赤外線ビーム（近）"
+        return "DI{}".format(di)
 
     def _debounce_ms_for_di(self, di):
         """DI 番号ごとのデバウンス ms。"""
@@ -567,6 +621,7 @@ class ToyoshimaBaseController:
                 state = "off"
         if state != "on":
             self.log("DI{} chatter aborted".format(di))
+            self._note_chatter_abort(di)
             return
         if self._di_confirmed.get(di):
             return
@@ -1103,6 +1158,11 @@ class ToyoshimaMainHouseController(ToyoshimaBaseController):
         self._ensure_blink_state()
         rising = new_state == "on" and prev_state != "on"
         if rising:
+            if self._chatter_blocks(di):
+                self.log("DI{} silent retreat".format(di))
+                self._di_level[di] = False
+                self._lights_off()
+                return
             if di == self.DI_BEAM_FAR:
                 self.note_perimeter_edge(di)
             if self._event_acked.get(di):
@@ -1431,6 +1491,9 @@ class ToyoshimaMainHouseController(ToyoshimaBaseController):
     def _apply_two_stage_blink(self):
         """DI1とDI2の現在値から、点灯相と点滅相を決める。"""
         self._ensure_blink_state()
+        if self._chatter_blocks(1) or self._chatter_blocks(2):
+            self._lights_off()
+            return
         if not self._blink_outputs_allowed():
             self._blink_force_idle()
             return

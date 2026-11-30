@@ -922,10 +922,34 @@ class DiDebouncer:
             return None
         prev = bool(self.stable.get(ch, False))
         if active == prev:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
         if self.candidate.get(ch) != active:
+            cand = self.candidate.get(ch)
+            since = self.since.get(ch, now_ms)
+            if (
+                cand is not None
+                and bool(cand) != prev
+                and ticks_diff(now_ms, since) < need
+            ):
+                book = getattr(self, "chatter_abort", None)
+                if book is None:
+                    book = {}
+                    self.chatter_abort = book
+                book[ch] = now_ms
             self.candidate[ch] = active
             self.since[ch] = now_ms
             return None
@@ -933,6 +957,166 @@ class DiDebouncer:
             return None
         self.stable[ch] = active
         return active
+
+
+# --- chatter guard inline ---
+# lib/tisly_chatter_guard.py と同じ判定。
+# このファイルは独自モジュールを import しない。
+WINDOW_MS = 10 * 60 * 1000
+CHATTER_COUNT = 5
+STUCK_MS = 15 * 1000
+RECOVER_MS = 15 * 60 * 1000
+PROTECT_PATH = "/api/home/v1/chatter-protect"
+
+
+def _diff(now_ms, then_ms):
+    """経過ミリ秒。実機は ticks_diff、ホストは引き算。"""
+    try:
+        import time
+
+        return int(time.ticks_diff(int(now_ms), int(then_ms)))
+    except Exception:
+        return int(now_ms) - int(then_ms)
+
+
+def remember_unstable(owner, channel, now_ms, prev, active, since_ms, need_ms):
+    """安定値と違う候補が、デバウンス未満で消えたときに覚える。"""
+    try:
+        if bool(active) == bool(prev):
+            return False
+        if _diff(now_ms, since_ms) >= int(need_ms):
+            return False
+    except Exception:
+        return False
+    book = getattr(owner, "chatter_abort", None)
+    if book is None:
+        book = {}
+        try:
+            owner.chatter_abort = book
+        except Exception:
+            return False
+    book[int(channel)] = int(now_ms)
+    return True
+
+
+class ChatterGuard:
+    """DI ごとの退避。リレーを書くのは呼び出し側。"""
+
+    def __init__(self):
+        self._level = {}
+        self._high_since = {}
+        self._chatters = {}
+        self._retreat = {}
+        self._last_fault = {}
+        self._pending = []
+
+    def note_level(self, di, now_ms, active):
+        """張り付き。ON が 15 秒続いたら退避。"""
+        ch = int(di)
+        now_ms = int(now_ms)
+        active = bool(active)
+        self._level[ch] = active
+        if active:
+            if self._high_since.get(ch) is None:
+                self._high_since[ch] = now_ms
+            elif _diff(now_ms, self._high_since[ch]) >= STUCK_MS:
+                self._enter(ch, now_ms, "stuck")
+        else:
+            self._high_since[ch] = None
+        self._recover(ch, now_ms)
+
+    def note_abort(self, di, now_ms):
+        """デバウンスで捨てた揺れを 1 回として数える。"""
+        ch = int(di)
+        now_ms = int(now_ms)
+        rows = []
+        for at in self._chatters.get(ch, []):
+            gap = _diff(now_ms, at)
+            if 0 <= gap < WINDOW_MS:
+                rows.append(at)
+        rows.append(now_ms)
+        self._chatters[ch] = rows
+        self._last_fault[ch] = now_ms
+        if len(rows) >= CHATTER_COUNT:
+            self._enter(ch, now_ms, "chatter")
+        self._recover(ch, now_ms)
+
+    def drain_aborts(self, owner, now_ms=None):
+        """デバウンサが覚えた揺れを、このガードへ移す。"""
+        book = getattr(owner, "chatter_abort", None)
+        if not book:
+            return
+        for ch, at in list(book.items()):
+            stamp = int(now_ms if at is None else at)
+            self.note_abort(ch, stamp)
+        book.clear()
+
+    def relays_paused(self, di=None):
+        """退避中はセンサー連動のリレーを出さない。"""
+        if not self._retreat:
+            return False
+        if di is None:
+            return True
+        return int(di) in self._retreat
+
+    def take_events(self):
+        out = self._pending
+        self._pending = []
+        return out
+
+    def restore_events(self, events):
+        if not events:
+            return
+        self._pending = list(events) + list(self._pending)
+
+    def _enter(self, ch, now_ms, reason):
+        self._last_fault[ch] = int(now_ms)
+        if ch in self._retreat:
+            return
+        self._retreat[ch] = {
+            "reason": reason,
+            "since": int(now_ms),
+        }
+        self._pending.append(
+            {"di": ch, "phase": "enter", "reason": reason}
+        )
+
+    def _stuck_now(self, ch, now_ms):
+        if not self._level.get(ch):
+            return False
+        since = self._high_since.get(ch)
+        if since is None:
+            return False
+        return _diff(now_ms, since) >= STUCK_MS
+
+    def _recover(self, ch, now_ms):
+        if ch not in self._retreat:
+            return
+        if self._stuck_now(ch, now_ms):
+            self._last_fault[ch] = int(now_ms)
+            return
+        last = self._last_fault.get(ch, self._retreat[ch]["since"])
+        if _diff(now_ms, last) < RECOVER_MS:
+            return
+        reason = self._retreat[ch]["reason"]
+        del self._retreat[ch]
+        self._chatters[ch] = []
+        self._last_fault.pop(ch, None)
+        self._pending.append(
+            {"di": ch, "phase": "clear", "reason": reason}
+        )
+
+
+def event_payload(site_id, device_id, sensor_name, event):
+    """サーバーへ渡す保護イベント。顧客Pushはサーバーが止める。"""
+    return {
+        "siteId": site_id,
+        "deviceId": device_id,
+        "di": int(event.get("di") or 0),
+        "sensorName": sensor_name or "",
+        "phase": event.get("phase") or "",
+        "reason": event.get("reason") or "",
+    }
 
 
 class CoreEngine:
@@ -976,6 +1160,7 @@ class CoreEngine:
         self._server_jst = None
         self._server_jst_ms = 0
         self.debouncer = DiDebouncer(src["debounce_ms"])
+        self.chatter = ChatterGuard()
         self.limiter = OutputLimiter(self.roles)
         self.hold_until = {ch: None for ch in OUTPUT_CHANNELS}
         self.force_until = {ch: None for ch in OUTPUT_CHANNELS}
@@ -1687,7 +1872,14 @@ class CoreEngine:
         if self.family == "bench":
             return {ch: False for ch in OUTPUT_CHANNELS}
         desired = {}
-        if self.family == "beam" and self.security_mode != "SILENT":
+        paused = False
+        guard = getattr(self, "chatter", None)
+        if guard is not None:
+            try:
+                paused = bool(guard.relays_paused())
+            except Exception:
+                paused = False
+        if self.family == "beam" and self.security_mode != "SILENT" and not paused:
             raw = self.beam.levels(now_ms)
             desired[1] = bool(raw[0])
             desired[2] = bool(raw[1])
@@ -1705,9 +1897,38 @@ class CoreEngine:
             step = 500
         return step
 
+    def _watch_chatter(self, levels, now_ms):
+        """デバウンスは変えない。捨てた揺れと張り付きだけを見る。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        for ch, active in (levels or {}).items():
+            try:
+                guard.note_level(int(ch), now_ms, bool(active))
+            except Exception:
+                continue
+        try:
+            guard.drain_aborts(self.debouncer, now_ms)
+        except Exception:
+            pass
+
+    def _silence_auto_outputs(self):
+        """退避中はセンサー連動の保持だけ切る。手動と電気錠パルスは残す。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None or not guard.relays_paused():
+            return
+        lock = self.lock_channel
+        for ch in list(self.hold_until.keys()):
+            if lock is not None and int(ch) == int(lock):
+                continue
+            self.hold_until[ch] = None
+
     def tick(self, levels, now_ms, utc_sec):
         """入力を確定してからコイル値を返す。通信はこの後。"""
+        self._watch_chatter(levels, now_ms)
+        self._silence_auto_outputs()
         self.poll_inputs(levels, now_ms, utc_sec)
+        self._silence_auto_outputs()
         return self.physical(now_ms, utc_sec)
 
 
@@ -1953,7 +2174,17 @@ def _link_ready(nic):
 
 
 def _start_dhcp(nic):
+    """PHY が下がっているときは DHCP を呼ばない。
+
+    ifconfig('dhcp') は戻るまでウォッチドッグを給餌できない。
+    ケーブルが無い卓上で呼ぶと、8秒で再起動する。
+    """
     if nic is None:
+        return
+    try:
+        if not nic.isconnected():
+            return
+    except Exception:
         return
     try:
         nic.ifconfig("dhcp")
@@ -2106,6 +2337,16 @@ def main():
             levels = {}
         service_once(engine, pins, levels, now, utc)
         link_up = _link_ready(nic)
+        try:
+            pending = engine.chatter.take_events()
+        except Exception:
+            pending = []
+        if pending and link_up:
+            if not _post_chatter(config, kick, engine, pending):
+                try:
+                    engine.chatter.restore_events(pending)
+                except Exception:
+                    pass
         elapsed = None
         if link_up and lan_down_ms is not None:
             try:
@@ -2127,10 +2368,12 @@ def main():
             if pending_flap is not None:
                 attach_lan_flap(body, pending_flap)
             reached = False
-            try:
-                reached = _api_ok(config, kick)
-            except Exception:
-                reached = False
+            # リンクが無いときに名前解決へ入ると、給餌が止まる。
+            if link_up:
+                try:
+                    reached = _api_ok(config, kick)
+                except Exception:
+                    reached = False
             if scheduled or reached:
                 last_hb = now
             link_fails, action = note_link_result(link_fails, reached)
@@ -2147,6 +2390,66 @@ def main():
             _paint("ok" if reached else "error", config)
         wait = engine.next_wait_ms(now)
         sleep_slices(wait, kick, time.sleep_ms, 200 if wait < 200 else None)
+
+
+def _post_chatter(config, kick, engine, events):
+    """退避イベントだけ送る。待ちは 3 秒。顧客向けの本文は作らない。"""
+    kick()
+    if config is None or not events:
+        return False
+    try:
+        import urequests
+        import json
+    except Exception:
+        return False
+    site = str(getattr(config, "SITE_ID", "") or "")
+    device = str(getattr(config, "DEVICE_ID", "") or "")
+    base = str(getattr(config, "API_BASE", "https://tisly.jp") or "")
+    base = base.rstrip("/")
+    names = getattr(engine, "di_names", {}) or {}
+    try:
+        import socket
+        socket.setdefaulttimeout(3)
+    except Exception:
+        pass
+    ok = True
+    for event in events:
+        try:
+            di = int(event.get("di") or 0)
+        except Exception:
+            di = 0
+        sensor = names.get(di) or ("DI%d" % di)
+        body = event_payload(site, device, sensor, event)
+        res = None
+        kick()
+        try:
+            raw = json.dumps(body)
+            try:
+                res = urequests.post(
+                    base + PROTECT_PATH,
+                    data=raw,
+                    headers={"Content-Type": "application/json"},
+                    timeout=3,
+                )
+            except TypeError:
+                res = urequests.post(
+                    base + PROTECT_PATH,
+                    data=raw,
+                    headers={"Content-Type": "application/json"},
+                )
+            code = int(getattr(res, "status_code", 0) or 0)
+            if code < 200 or code >= 300:
+                ok = False
+        except Exception:
+            ok = False
+        finally:
+            if res is not None:
+                try:
+                    res.close()
+                except Exception:
+                    pass
+            kick()
+    return ok
 
 
 def _api_ok(config, kick):

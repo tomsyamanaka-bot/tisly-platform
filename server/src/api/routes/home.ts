@@ -149,6 +149,8 @@ import {
   opsSiteDisplayNameV1,
   startMaintenanceV1,
 } from "../../home/home-ops-safety-v1.js";
+import { chatterProtectViewV1 } from "../../home/home-chatter-protect-v1.js";
+import { applyChatterProtectV1 } from "../../home/home-chatter-protect-apply-v1.js";
 import { deviceHealthViewV1 } from "../../home/home-device-health-v1.js";
 import {
   setStaffCriticalEnabledV1,
@@ -1225,6 +1227,45 @@ homeRouter.get("/hardware/shelly-failsafe", (req, res) => {
  * GET /api/home/v1/ops-safety?siteId=
  * 社内画面の点検残り時間と温度バッジ。
  */
+homeRouter.get("/chatter-protect", (req, res) => {
+  const siteId = String(req.query.siteId ?? "").trim();
+  if (!siteId) {
+    res.status(400).json({ ok: false, error: "siteId required" });
+    return;
+  }
+  const view = chatterProtectViewV1(siteId);
+  res.json({
+    ok: true,
+    siteId,
+    siteName: opsSiteDisplayNameV1(siteId),
+    active: view.active,
+    staffBadge: view.staffBadge,
+    customerBadge: view.customerBadge,
+    logLabel: view.logLabel,
+    sensors: view.sensors,
+    customerPush: false,
+  });
+});
+
+homeRouter.post("/chatter-protect", async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const siteId = String(body.siteId ?? "").trim();
+  const phase = String(body.phase ?? "").trim();
+  const di = Number(body.di);
+  if (!siteId || !phase) {
+    res.status(400).json({ ok: false, error: "siteId and phase required" });
+    return;
+  }
+  const result = await applyChatterProtectV1({
+    siteId,
+    di,
+    sensorName: String(body.sensorName ?? ""),
+    phase,
+    reason: String(body.reason ?? ""),
+  });
+  res.json(result);
+});
+
 homeRouter.get("/ops-safety", (req, res) => {
   const siteId = String(req.query.siteId ?? "").trim();
   if (!siteId) {

@@ -1607,6 +1607,79 @@ def read_di_state(di):
     return "on" if raw == 1 else "off"
 
 
+def _note_chatter_level(di, state):
+    """張り付き監視。デバウンスの待ち時間は変えない。"""
+    if _security is None:
+        return
+    try:
+        _security.note_chatter_level(di, time.ticks_ms(), state)
+    except Exception:
+        pass
+
+
+def _note_chatter_abort(di):
+    if _security is None:
+        return
+    try:
+        _security._note_chatter_abort(di, time.ticks_ms())
+    except Exception:
+        pass
+
+
+def _flush_chatter_protect():
+    """退避の開始と復帰を1回だけ送る。失敗したら残す。"""
+    if _security is None:
+        return
+    guard = getattr(_security, "chatter", None)
+    if guard is None:
+        return
+    try:
+        events = guard.take_events()
+    except Exception:
+        return
+    if not events:
+        return
+    sent = []
+    failed = []
+    building = _building()
+    for event in events:
+        if event.get("phase") == "enter":
+            for ch in (1, 2, 3):
+                try:
+                    set_ch_output(ch, False)
+                except Exception:
+                    pass
+        try:
+            di = int(event.get("di") or 0)
+        except Exception:
+            di = 0
+        try:
+            sensor = _security.chatter_sensor_name(di, building)
+        except Exception:
+            sensor = "DI{}".format(di)
+        payload = {
+            "siteId": _site_id(),
+            "deviceId": _device_id(),
+            "di": di,
+            "sensorName": sensor,
+            "phase": event.get("phase") or "",
+            "reason": event.get("reason") or "",
+        }
+        try:
+            _text, status = http_post("/api/home/v1/chatter-protect", payload)
+        except Exception:
+            status = 0
+        if status and 200 <= int(status) < 300:
+            sent.append(event)
+        else:
+            failed.append(event)
+    if failed:
+        try:
+            guard.restore_events(failed)
+        except Exception:
+            pass
+
+
 def poll_inputs():
     """DI をハードデバウンスして更新（既定 100ms）。"""
     changed = False
@@ -1617,9 +1690,12 @@ def poll_inputs():
     for di in sorted(DI_PINS.keys()):
         state = read_di_state(di)
         key = str(di)
+        _note_chatter_level(di, state)
         if input_states[key] != state:
             time.sleep_ms(debounce_ms)
             if read_di_state(di) != state:
+                _note_chatter_abort(di)
+                _note_chatter_level(di, read_di_state(di))
                 continue
             prev = input_states[key]
             input_states[key] = state
@@ -2262,6 +2338,10 @@ async def exec_manual_do(cmd, duration_ms=0):
         log("EXEC bulk_off CH1+CH2+CH3")
         return True
     if cmd in ("sensor_far", "di1_alarm", "sensor_near", "di2_alarm"):
+        di = 2 if cmd in ("sensor_near", "di2_alarm") else 1
+        if _security is not None and _security._chatter_blocks(di):
+            log("EXEC {} skipped silent retreat".format(cmd))
+            return True
         await _fallback_sensor_hold(cmd, duration_ms)
         log("EXEC {} hold {}ms".format(cmd, duration_ms))
         return True
@@ -2562,8 +2642,9 @@ async def async_main():
             changed, edges = poll_inputs()
             if edges:
                 handle_security_di_edges(edges)
-                # create_task した /event を HB より先に走らせる
-                await asyncio.sleep_ms(0)
+            _flush_chatter_protect()
+            # create_task した /event を HB より先に走らせる
+            await asyncio.sleep_ms(0)
         except Exception as di_exc:
             log_error("DI 処理: {}".format(di_exc))
 

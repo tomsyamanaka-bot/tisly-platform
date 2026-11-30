@@ -214,6 +214,10 @@ import {
   getLanFlapModuleSeedItemsV1,
 } from "./knowledge-lan-flap-seed-v1.js";
 import {
+  CHATTER_PROTECT_MODULE_SEED_IDS,
+  getChatterProtectModuleSeedItemsV1,
+} from "./knowledge-chatter-protect-seed-v1.js";
+import {
   CUSTOMER_HANDOVER_MODULE_SEED_IDS,
   getCustomerHandoverModuleSeedItemsV1,
 } from "./knowledge-customer-handover-seed-v1.js";
@@ -2317,6 +2321,45 @@ function mergeLanFlapSeed(
   return { items: next, changed };
 }
 
+function mergeChatterProtectSeed(
+  items: KnowledgeModuleItemV1[]
+): { items: KnowledgeModuleItemV1[]; changed: boolean } {
+  const seedIds = new Set<string>(CHATTER_PROTECT_MODULE_SEED_IDS);
+  const seeds = getChatterProtectModuleSeedItemsV1();
+  const next = [...items];
+  let changed = false;
+
+  for (const seed of seeds) {
+    if (!seedIds.has(seed.id)) continue;
+    const index = next.findIndex((item) => item.id === seed.id);
+    if (index < 0) {
+      next.push({ ...seed });
+      changed = true;
+      continue;
+    }
+    const existing = next[index];
+    const same =
+      existing.title === seed.title &&
+      existing.summary === seed.summary &&
+      existing.body === seed.body &&
+      existing.genre === seed.genre &&
+      tagsContainAll(existing.tags, seed.tags);
+    if (!same) {
+      next[index] = {
+        ...existing,
+        title: seed.title,
+        summary: seed.summary,
+        body: seed.body,
+        genre: seed.genre,
+        tags: mergeKeepExtraTags(existing.tags, seed.tags),
+      };
+      changed = true;
+    }
+  }
+
+  return { items: next, changed };
+}
+
 function mergeInfraCareSeed(
   items: KnowledgeModuleItemV1[]
 ): { items: KnowledgeModuleItemV1[]; changed: boolean } {
@@ -2756,7 +2799,8 @@ function readAll(): KnowledgeModuleItemV1[] {
   const mergedWdt = mergeWdtHangSeed(mergedMmwave.items);
   const mergedInfraCare = mergeInfraCareSeed(mergedWdt.items);
   const mergedLanFlap = mergeLanFlapSeed(mergedInfraCare.items);
-  const mergedHandover = mergeCustomerHandoverSeed(mergedLanFlap.items);
+  const mergedChatter = mergeChatterProtectSeed(mergedLanFlap.items);
+  const mergedHandover = mergeCustomerHandoverSeed(mergedChatter.items);
   const mergedGenre = mergeUnifiedGenreBindings(mergedHandover.items);
   if (
     mergedFab.changed ||
@@ -2811,6 +2855,7 @@ function readAll(): KnowledgeModuleItemV1[] {
     mergedWdt.changed ||
     mergedInfraCare.changed ||
     mergedLanFlap.changed ||
+    mergedChatter.changed ||
     mergedHandover.changed ||
     mergedGenre.changed
   ) {

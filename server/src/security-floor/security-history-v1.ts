@@ -5,6 +5,8 @@
  * 板橋自宅は実機ログを優先し、件数不足時のみモックで埋める。
  */
 
+import { canonicalOpsSiteKeyV1 } from "../home/home-ops-safety-v1.js";
+import { CHATTER_STAFF_LOG_V1 } from "../home/home-chatter-protect-v1.js";
 import { HOME_ITABASHI_LIVE_SITE_ID_V1 } from "../home/home-sites-v1.js";
 import { listSystemLogsV1 } from "../home/home-system-log-v1.js";
 import {
@@ -169,6 +171,24 @@ function cardFromAlarmLogV1(
   };
 }
 
+export function chatterProtectHistoryVisibleV1(
+  detail: Record<string, unknown> | null | undefined,
+  viewer: "customer" | "staff"
+): boolean {
+  if (String(detail?.kind || "") !== "chatter_protect") return true;
+  return viewer !== "customer";
+}
+
+export function chatterProtectHistoryLabelV1(
+  detail: Record<string, unknown> | null | undefined,
+  fallback: string
+): string {
+  if (String(detail?.kind || "") === "chatter_protect") {
+    return CHATTER_STAFF_LOG_V1;
+  }
+  return fallback;
+}
+
 function cardFromSystemLogV1(
   row: {
     id: number;
@@ -179,6 +199,18 @@ function cardFromSystemLogV1(
   },
   securitySiteId: string
 ): SecurityHistoryCardV1 {
+  if (String(row.detail?.kind || "") === "chatter_protect") {
+    return {
+      id: `SYS-${row.id}`,
+      at: row.createdAt,
+      atLabel: formatSecurityHistoryAtLabelV1(row.createdAt),
+      sensorLabel: chatterProtectHistoryLabelV1(row.detail, row.message),
+      resultLabel: resultLabelForAtV1(row.createdAt, CHATTER_STAFF_LOG_V1),
+      icon: "🔧",
+      source: "live",
+      siteId: securitySiteId,
+    };
+  }
   const di = Number(row.detail?.di ?? row.detail?.input ?? 0);
   const extra = di === 1 ? "DI1" : di === 2 ? "DI2" : "";
   const rawLabel = sensorLabelForHistoryV1(row.message, extra, extra);
@@ -291,6 +323,7 @@ export function listSecurityHistoryV1(input: {
   homeSiteId?: string | null;
   includeMock?: boolean;
   limit?: number;
+  viewer?: "customer" | "staff";
 } = {}): {
   ok: true;
   title: string;
@@ -309,13 +342,21 @@ export function listSecurityHistoryV1(input: {
     cardFromAlarmLogV1
   );
 
-  const sysRows = listSystemLogsV1({
-    siteId: homeSiteId,
-    category: "sensor_alert",
-    limit: SECURITY_HISTORY_LIMIT_V1,
-  });
-  for (const row of sysRows) {
-    live.push(cardFromSystemLogV1(row, siteId));
+  const viewer = input.viewer === "customer" ? "customer" : "staff";
+  const logSites = new Set<string>();
+  if (homeSiteId) logSites.add(homeSiteId);
+  const canonical = canonicalOpsSiteKeyV1(homeSiteId || siteId);
+  if (canonical) logSites.add(canonical);
+  for (const logSite of logSites) {
+    const sysRows = listSystemLogsV1({
+      siteId: logSite,
+      category: "sensor_alert",
+      limit: SECURITY_HISTORY_LIMIT_V1,
+    });
+    for (const row of sysRows) {
+      if (!chatterProtectHistoryVisibleV1(row.detail, viewer)) continue;
+      live.push(cardFromSystemLogV1(row, siteId));
+    }
   }
 
   if (siteId === SECURITY_FLOOR_TOYOSHIMA_SITE_ID_V1) {

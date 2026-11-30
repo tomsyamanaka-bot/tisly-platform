@@ -251,6 +251,46 @@ def save_cached_rules(rules):
         print("[keeprising] rules", exc)
 
 
+def _flush_chatter_protect(ctrl):
+    """退避の開始と復帰だけを社内向けに送る。"""
+    guard = getattr(ctrl, "chatter", None)
+    if guard is None:
+        return
+    try:
+        events = guard.take_events()
+    except Exception:
+        return
+    if not events:
+        return
+    failed = []
+    names = getattr(logic, "DI_NAMES", {}) or {}
+    for event in events:
+        try:
+            di = int(event.get("di") or 0)
+        except Exception:
+            di = 0
+        sensor = names.get(di, "DI{}".format(di))
+        result = http_json(
+            "POST",
+            "/api/home/v1/chatter-protect",
+            {
+                "siteId": cfg.SITE_ID,
+                "deviceId": cfg.DEVICE_ID,
+                "di": di,
+                "sensorName": sensor,
+                "phase": event.get("phase") or "",
+                "reason": event.get("reason") or "",
+            },
+        )
+        if result is None:
+            failed.append(event)
+    if failed:
+        try:
+            guard.restore_events(failed)
+        except Exception:
+            pass
+
+
 def http_json(method, path, payload=None):
     """VPS へ JSON。失敗は None。リレーは呼ばない。"""
     if urequests is None:
@@ -379,6 +419,7 @@ def poll_and_drive(ctrl, inputs, outputs):
             events = []
     if events:
         enqueue_events(events)
+    _flush_chatter_protect(ctrl)
     try:
         write_outputs(outputs, ctrl.physical(now, utc))
     except Exception as exc:

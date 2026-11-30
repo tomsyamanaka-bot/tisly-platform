@@ -18,9 +18,14 @@ VPS が渡した jstMinutes を正とし、無いときだけ NTP の UTC に +9
 
 import time
 
+try:
+    from lib.tisly_chatter_guard import ChatterGuard
+except ImportError:
+    ChatterGuard = None
+
 # OTA がこの文字列から版を読む（config.py は実機上書きしない）
 # 1.6 系のまま。製品全体の 1.2 系には合わせない。
-FIRMWARE_LOGIC_VERSION = "1.6.15"
+FIRMWARE_LOGIC_VERSION = "1.6.16"
 
 # ntptime.settime() は RTC を UTC のままにする。
 # 昼夜判定は毎回 time.time() + 32400 を JST とする。
@@ -223,6 +228,7 @@ class SecurityLightController:
     def __init__(self, set_ch, send_heartbeat=None):
         self._set_output = set_ch
         self._send_heartbeat = send_heartbeat
+        self.chatter = ChatterGuard() if ChatterGuard else None
         self._perimeter_until_ms = 0
         self._seq_id = 0
         self._active_task = None
@@ -688,6 +694,54 @@ class SecurityLightController:
         """互換: ライト連動可否。"""
         return self._can_run_lights()
 
+    def _chatter_blocks(self, di=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return False
+        try:
+            return bool(guard.relays_paused(di))
+        except Exception:
+            return False
+
+    def note_chatter_level(self, di, now_ms, active):
+        """張り付き判定。50ms デバウンスは変えない。"""
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        try:
+            on = active == "on" or active is True
+            guard.note_level(di, now_ms, on)
+        except Exception:
+            pass
+
+    def _note_chatter_abort(self, di, now_ms=None):
+        guard = getattr(self, "chatter", None)
+        if guard is None:
+            return
+        try:
+            stamp = time.ticks_ms() if now_ms is None else int(now_ms)
+        except Exception:
+            stamp = 0 if now_ms is None else int(now_ms)
+        try:
+            guard.note_abort(di, stamp)
+        except Exception:
+            pass
+
+    def silence_for_chatter(self):
+        """ライトだけ切る。電気錠の CH1 は触らない。"""
+        for channel in (CH_24V, CH_100V):
+            try:
+                self._set_output(channel, False)
+            except Exception:
+                pass
+
+    def chatter_sensor_name(self, di):
+        if int(di) == DI_OUTER:
+            return "駐車場センサー"
+        if int(di) == DI_INNER:
+            return "ガレージセンサー"
+        return "DI{}".format(di)
+
     def on_di_edge(self, di, prev_state, new_state):
         """立上りで DO2/DO3 を即時 ON。
 
@@ -697,6 +751,10 @@ class SecurityLightController:
         if di not in (DI_OUTER, DI_INNER):
             return
         if new_state == "on" and prev_state != "on":
+            if self._chatter_blocks(di):
+                self.log("DI{} silent retreat".format(di))
+                self.silence_for_chatter()
+                return
             if self._di_confirmed.get(di):
                 self.log("DI{} already latched this hold".format(di))
                 return
@@ -720,6 +778,7 @@ class SecurityLightController:
                 state = "off"
         if state != "on":
             self.log("DI{} chatter - confirm aborted".format(di))
+            self._note_chatter_abort(di)
             return
         if self._di_confirmed.get(di):
             return
@@ -1009,6 +1068,10 @@ class SecurityLightController:
             self.log("unknown sensor pulse: {}".format(cmd))
             return False
         pattern, duration_ms = parsed
+        if self._chatter_blocks(None):
+            self.log("silent retreat - skip sensor pulse {}".format(cmd))
+            self.silence_for_chatter()
+            return False
         if not self._can_run_lights():
             self.log(
                 "daytime test OFF - skip sensor pulse {}".format(cmd)
