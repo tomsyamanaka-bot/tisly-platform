@@ -60,6 +60,11 @@ const {
   shellyHeartbeatGapDueV1,
   updateHomeShellyFailsafeV1,
 } = await import("../src/home/home-shelly-failsafe-v1.js");
+const {
+  SHELLY_CUSTOMER_BLOCK_MESSAGE_V1,
+  shellyColdRebootBlockedReasonV1,
+  shellyRebootSurfaceFromRequestV1,
+} = await import("../src/home/shelly-reboot-guard-v1.js");
 
 const SITE = "HOME-INFRA-CARE-TEST";
 const DAY = 24 * 60 * 60 * 1000;
@@ -469,7 +474,27 @@ describe("infra-care backup ssl shelly", () => {
     assert.doesNotMatch(tools, /dryRun:\s*true/);
     assert.match(tools, /currentShellySiteId/);
     assert.match(tools, /tisly_admin_token/);
+    assert.match(tools, /X-Tisly-Surface/);
+    assert.match(tools, /function shellyTokenIsStaff/);
+    assert.match(tools, /お客様画面からは電源再起動を送れません/);
     assert.match(tools, /function sanitizeShellyServerUri/);
+    const authJs = fs.readFileSync(
+      path.join(publicDir, "js/customer-auth.js"),
+      "utf8"
+    );
+    assert.match(authJs, /X-Tisly-Surface/);
+    const route = fs.readFileSync(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../src/api/routes/home.ts"
+      ),
+      "utf8"
+    );
+    assert.match(route, /shellyColdRebootBlockedReasonV1/);
+    assert.doesNotMatch(
+      route,
+      /session\.scope === "customer"/
+    );
     assert.match(tools, /Shelly連携がOFFのため送信しません/);
     assert.match(tools, /5秒後に自動復帰します/);
     assert.doesNotMatch(customer, /dryRun:\s*false/);
@@ -660,5 +685,112 @@ describe("infra-care backup ssl shelly", () => {
     ]) {
       assert.ok(card!.tags.includes(tag), tag);
     }
+  });
+});
+
+describe("shelly cold reboot staff surface", () => {
+  it("allows a staff role on /app when the token scope is customer", () => {
+    const surface = shellyRebootSurfaceFromRequestV1({
+      surfaceHeader: "staff",
+      referer: "https://tisly.jp/app/security",
+    });
+    assert.equal(surface, "staff");
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: true,
+        scope: "customer",
+        role: "admin",
+        surface,
+      }),
+      null
+    );
+    for (const role of [
+      "super_admin",
+      "manager",
+      "installer",
+      "maintenance",
+      "surveyor",
+    ]) {
+      assert.equal(
+        shellyColdRebootBlockedReasonV1({
+          hasSession: true,
+          scope: "customer",
+          role,
+          surface: "staff",
+        }),
+        null,
+        role
+      );
+    }
+  });
+
+  it("blocks customer screens and owner or viewer roles", () => {
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: true,
+        scope: "customer",
+        role: "owner",
+        surface: "staff",
+      }),
+      SHELLY_CUSTOMER_BLOCK_MESSAGE_V1
+    );
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: true,
+        scope: "customer",
+        role: "viewer",
+        surface: shellyRebootSurfaceFromRequestV1({
+          surfaceHeader: "staff",
+          referer: "https://tisly.jp/customer/security",
+        }),
+      }),
+      SHELLY_CUSTOMER_BLOCK_MESSAGE_V1
+    );
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: true,
+        scope: "platform",
+        role: "super_admin",
+        surface: "customer",
+      }),
+      SHELLY_CUSTOMER_BLOCK_MESSAGE_V1
+    );
+    assert.equal(
+      shellyRebootSurfaceFromRequestV1({
+        surfaceHeader: "staff",
+        referer: "https://tisly.jp/customer",
+      }),
+      "customer"
+    );
+  });
+
+  it("keeps platform staff and a tokenless staff screen", () => {
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: true,
+        scope: "platform",
+        role: "super_admin",
+        surface: "unknown",
+      }),
+      null
+    );
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: false,
+        scope: null,
+        role: null,
+        surface: "staff",
+      }),
+      null
+    );
+    assert.equal(
+      shellyColdRebootBlockedReasonV1({
+        hasSession: false,
+        scope: null,
+        role: null,
+        surface: "customer",
+      }),
+      SHELLY_CUSTOMER_BLOCK_MESSAGE_V1
+    );
   });
 });

@@ -35,6 +35,10 @@ import {
   resolveAnySession,
 } from "../../auth/customer-auth.js";
 import {
+  shellyColdRebootBlockedReasonV1,
+  shellyRebootSurfaceFromRequestV1,
+} from "../../home/shelly-reboot-guard-v1.js";
+import {
   registerHomeSiteV1,
   updateHomeSiteRegistryV1,
 } from "../../home/home-customer-registry-v1.js";
@@ -1170,16 +1174,22 @@ homeRouter.post("/hardware/shelly-cold-reboot", async (req, res) => {
     res.status(400).json({ ok: false, error: "siteId required" });
     return;
   }
-  /* お客様トークンでは電源を切らない。
-     社内トークンと従来の社内画面は通す。 */
+  /* お客様画面と施主・家族ロールは電源を切らない。
+     /app の社内ロールは、顧客スコープでも通す。 */
   const bearer = String(req.header("authorization") || "");
   const token = bearer.startsWith("Bearer ") ? bearer.slice(7).trim() : "";
   const session = token ? resolveAnySession(token) : null;
-  if (session && "scope" in session && session.scope === "customer") {
-    res.status(403).json({
-      ok: false,
-      error: "お客様画面からは電源再起動を送れません",
-    });
+  const blocked = shellyColdRebootBlockedReasonV1({
+    hasSession: Boolean(session),
+    scope: session && "scope" in session ? session.scope : null,
+    role: session?.role ?? null,
+    surface: shellyRebootSurfaceFromRequestV1({
+      surfaceHeader: req.header("x-tisly-surface"),
+      referer: req.header("referer"),
+    }),
+  });
+  if (blocked) {
+    res.status(403).json({ ok: false, error: blocked });
     return;
   }
   try {

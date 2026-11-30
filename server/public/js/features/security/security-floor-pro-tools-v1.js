@@ -624,21 +624,90 @@ function sanitizeShellyServerUri(raw) {
     .trim();
 }
 
+const STAFF_SHELLY_ROLES = new Set([
+  "admin",
+  "super_admin",
+  "manager",
+  "installer",
+  "maintenance",
+  "surveyor",
+]);
+
+const CUSTOMER_SHELLY_ROLES = new Set(["owner", "viewer", "customer"]);
+
+/**
+ * お客様画面か。パスと body の
+ * クラスの両方で見る。
+ */
+function isCustomerShellySurface() {
+  try {
+    if (document.body?.classList?.contains("sf-customer")) return true;
+    const path = location.pathname || "";
+    return path === "/customer" || path.startsWith("/customer/");
+  } catch {
+    return false;
+  }
+}
+
+/** JWT の中身だけ見て、署名はサーバに任せる */
+function shellyTokenPayload(token) {
+  const part = String(token || "").split(".")[1] || "";
+  if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    return JSON.parse(atob(pad));
+  } catch {
+    return null;
+  }
+}
+
+function shellyTokenIsStaff(token) {
+  const payload = shellyTokenPayload(token);
+  if (!payload) return false;
+  if (payload.scope === "platform") return true;
+  return STAFF_SHELLY_ROLES.has(String(payload.role || ""));
+}
+
+function shellyTokenIsCustomerRole(token) {
+  const payload = shellyTokenPayload(token);
+  if (!payload) return false;
+  return CUSTOMER_SHELLY_ROLES.has(String(payload.role || ""));
+}
+
+/**
+ * いまの社内ログインを先に使う。
+ * 残った施主トークンでは送らない。
+ */
+function staffShellyToken() {
+  let session = "";
+  let admin = "";
+  try {
+    session = sessionStorage.getItem("tisly_token") || "";
+    admin = localStorage.getItem("tisly_admin_token") || "";
+  } catch {
+    /* 保存領域が無いときは空のまま */
+  }
+  if (shellyTokenIsStaff(session)) return session;
+  if (session && shellyTokenIsCustomerRole(session)) return session;
+  if (shellyTokenIsStaff(admin)) return admin;
+  return session || admin;
+}
+
 function staffShellyHeaders() {
   const headers = { "Content-Type": "application/json" };
-  try {
-    const token =
-      localStorage.getItem("tisly_admin_token") ||
-      sessionStorage.getItem("tisly_token") ||
-      "";
-    if (token) headers.Authorization = `Bearer ${token}`;
-  } catch {
-    /* 保存領域が無いときは付けない */
-  }
+  headers["X-Tisly-Surface"] = isCustomerShellySurface()
+    ? "customer"
+    : "staff";
+  const token = staffShellyToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
 async function runShellyColdReboot() {
+  if (isCustomerShellySurface()) {
+    throw new Error("お客様画面からは電源再起動を送れません");
+  }
   const siteId = liveShellySiteId();
   currentShellySiteId = siteId;
   const data = await fetchJson(`${HOME_API}/hardware/shelly-cold-reboot`, {

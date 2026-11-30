@@ -112,6 +112,23 @@ try {
         const code = customerCodeFromPath();
         if (code) headers.set("X-Tisly-Customer-Code", code);
       }
+      /* お客様画面は社内ヘッダで上書きしない。
+         /app は未指定のときだけ社内にする。 */
+      const path =
+        typeof location !== "undefined" ? location.pathname || "" : "";
+      const customerPath =
+        path === "/customer" || path.startsWith("/customer/");
+      if (customerPath) {
+        headers.set("X-Tisly-Surface", "customer");
+      } else if (
+        !headers.has("X-Tisly-Surface") &&
+        (path === "/app" ||
+          path.startsWith("/app/") ||
+          path === "/security-v1" ||
+          path.startsWith("/security-v1"))
+      ) {
+        headers.set("X-Tisly-Surface", "staff");
+      }
       return origFetch(input, { ...(init || {}), headers });
     };
   }
