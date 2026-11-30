@@ -59,6 +59,8 @@ export interface SecuritySensorV1 {
   linkedCameraId?: string;
   /** 物件スコープ（板橋ライブ等） */
   propertyId?: string;
+  /** NC は B接点、NO は A接点。未設定の既存センサーは変えない */
+  contactType?: "NC" | "NO";
 }
 
 export interface SecuritySiteV1 {
@@ -1499,6 +1501,7 @@ function enrichItabashiDiSensorsV1(): void {
     kind: "mmwave",
     label: "駐車場センサー (DI1)",
     customerLabel: "駐車場センサー",
+    contactType: "NO",
     x: 24,
     y: 40,
     state: "normal",
@@ -1512,6 +1515,7 @@ function enrichItabashiDiSensorsV1(): void {
     kind: "mmwave",
     label: "ガレージセンサー (DI2)",
     customerLabel: "ガレージセンサー",
+    contactType: "NO",
     x: 42,
     y: 55,
     state: "normal",
@@ -1686,6 +1690,7 @@ function ensureToyoshimaSecuritySiteV1(): void {
         kind: "mmwave",
         label: "母屋 赤外線ビーム DI1（遠・外周）",
         customerLabel: "外側・遠センサー検知",
+        contactType: "NC",
         x: 20,
         y: 32,
         state: "normal",
@@ -1699,6 +1704,7 @@ function ensureToyoshimaSecuritySiteV1(): void {
         kind: "mmwave",
         label: "母屋 赤外線ビーム DI2（近・アプローチ）",
         customerLabel: "建物側・近センサー検知",
+        contactType: "NC",
         x: 32,
         y: 38,
         state: "normal",
@@ -1751,6 +1757,7 @@ function ensureToyoshimaSecuritySiteV1(): void {
         kind: "mmwave",
         label: "はなれ 道路側 DI1",
         customerLabel: "外側・遠センサー検知",
+        contactType: "NC",
         x: 68,
         y: 10,
         state: "normal",
@@ -1764,6 +1771,7 @@ function ensureToyoshimaSecuritySiteV1(): void {
         kind: "mmwave",
         label: "はなれ 通路側 DI2",
         customerLabel: "建物側・近センサー検知",
+        contactType: "NC",
         x: 48,
         y: 66,
         state: "normal",

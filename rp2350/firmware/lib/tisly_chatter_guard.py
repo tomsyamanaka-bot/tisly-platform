@@ -3,8 +3,9 @@
 
 デバウンス時間は変えない。呼び出し側が、
 デバウンスで捨てた揺れと、いまのレベルを渡す。
-10分に5回、または15秒張り付きで退避。
-15分揺れも張り付きも無いと戻す。
+10分に5回で退避し、15分静かなら戻す。
+15秒の張り付きは、入力が戻った時点で解く。
+戻ったあとの立上りは、リレーも通知も止めておかない。
 外部の天気APIは使わない。
 """
 
@@ -57,7 +58,12 @@ class ChatterGuard:
         self._pending = []
 
     def note_level(self, di, now_ms, active):
-        """張り付き。ON が 15 秒続いたら退避。"""
+        """検知が 15 秒続いたら張り付きで退避する。
+
+        active は正規化後の is_triggered。
+        呼び出し側が接点を見てから渡す。
+        正常待機が続いても退避には入らない。
+        """
         ch = int(di)
         now_ms = int(now_ms)
         active = bool(active)
@@ -135,15 +141,8 @@ class ChatterGuard:
             return False
         return _diff(now_ms, since) >= STUCK_MS
 
-    def _recover(self, ch, now_ms):
-        if ch not in self._retreat:
-            return
-        if self._stuck_now(ch, now_ms):
-            self._last_fault[ch] = int(now_ms)
-            return
-        last = self._last_fault.get(ch, self._retreat[ch]["since"])
-        if _diff(now_ms, last) < RECOVER_MS:
-            return
+    def _clear_retreat(self, ch):
+        """退避を1回だけ解く。理由は通知に残す。"""
         reason = self._retreat[ch]["reason"]
         del self._retreat[ch]
         self._chatters[ch] = []
@@ -151,6 +150,46 @@ class ChatterGuard:
         self._pending.append(
             {"di": ch, "phase": "clear", "reason": reason}
         )
+
+    def _recover(self, ch, now_ms):
+        if ch not in self._retreat:
+            return
+        if self._stuck_now(ch, now_ms):
+            self._last_fault[ch] = int(now_ms)
+            return
+        # 張り付きは、入力が戻った瞬間に解く。
+        # 15分待つと、試験中の再検知まで消える。
+        reason = self._retreat[ch]["reason"]
+        if reason == "stuck":
+            self._clear_retreat(ch)
+            return
+        last = self._last_fault.get(ch, self._retreat[ch]["since"])
+        if _diff(now_ms, last) < RECOVER_MS:
+            return
+        self._clear_retreat(ch)
+
+
+def contact_kind(raw):
+    """NC と B を B接点、それ以外を A接点にする。"""
+    text = str(raw or "NO").strip().upper()
+    if text in ("NC", "B", "B接点"):
+        return "NC"
+    return "NO"
+
+
+def is_triggered(raw_on, contact="NO"):
+    """基板LEDの生値を、検知中かどうかに揃える。
+
+    A接点（NO）は点灯を検知にし、
+    消灯は正常待機のまま残す。
+    B接点（NC）は消灯を検知にし、
+    点灯は正常待機のまま残す。
+    未指定の接点は A接点（NO）である。
+    """
+    led = bool(raw_on)
+    if contact_kind(contact) == "NC":
+        return not led
+    return led
 
 
 def event_payload(site_id, device_id, sensor_name, event):

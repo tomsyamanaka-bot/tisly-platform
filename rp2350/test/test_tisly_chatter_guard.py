@@ -29,7 +29,7 @@ class ChatterGuardTest(unittest.TestCase):
         guard.note_abort(1, 5000)
         self.assertEqual(guard.take_events(), [])
 
-    def test_stuck_and_quiet_recovery(self):
+    def test_stuck_clears_when_level_drops(self):
         guard = ChatterGuard()
         guard.note_level(2, 0, True)
         guard.note_level(2, STUCK_MS - 1, True)
@@ -38,11 +38,12 @@ class ChatterGuardTest(unittest.TestCase):
         self.assertTrue(guard.relays_paused())
         self.assertEqual(guard.take_events()[0]["reason"], "stuck")
         guard.note_level(2, STUCK_MS + 1000, False)
-        self.assertTrue(guard.relays_paused(2))
-        guard.note_level(2, STUCK_MS + 1000 + RECOVER_MS, False)
         self.assertFalse(guard.relays_paused(2))
         cleared = guard.take_events()
         self.assertEqual(cleared[0]["phase"], "clear")
+        self.assertEqual(cleared[0]["reason"], "stuck")
+        guard.note_level(2, STUCK_MS + 2000, True)
+        self.assertFalse(guard.relays_paused(2))
 
     def test_new_abort_resets_quiet_window(self):
         guard = ChatterGuard()

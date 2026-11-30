@@ -29,8 +29,22 @@ import time
 
 try:
     from lib.tisly_chatter_guard import ChatterGuard
+    from lib.tisly_chatter_guard import contact_kind
+    from lib.tisly_chatter_guard import is_triggered
 except ImportError:
     ChatterGuard = None
+
+    def contact_kind(raw):
+        text = str(raw or "NO").strip().upper()
+        if text in ("NC", "B", "B接点"):
+            return "NC"
+        return "NO"
+
+    def is_triggered(raw_on, contact="NO"):
+        led = bool(raw_on)
+        if contact_kind(contact) == "NC":
+            return not led
+        return led
 
 try:
     import uasyncio as asyncio
@@ -126,7 +140,7 @@ BOARD_TEMP_FAN_OFF_C = 40.0
 # 照明 DO1〜DO3・解錠 CH1 は使わない
 FAN_CH = 8
 # ロジック版（OTA カード / heartbeat が参照）
-FIRMWARE_LOGIC_VERSION = "1.2.81"
+FIRMWARE_LOGIC_VERSION = "1.2.83"
 # リレー CH → GPIO（Waveshare RO1〜RO8 = GPIO17〜24）
 # 実際の machine.Pin 生成は main.py の BOARD_CH_GPIO。
 # ここは参照用の正の写しで、ズレ検知テストが参照する。
@@ -170,6 +184,59 @@ def _parse_hm(value, fallback):
 
 def _hm_to_minutes(h, m):
     return h * 60 + m
+
+
+# 母屋の遠近ビーム。はなれ DI1/DI2 も同じ読み。
+# はなれは未設置。板橋の A接点はここを使わない。
+TOYOSHIMA_NC_CHANNELS = (1, 2)
+
+
+def di_is_triggered(raw_on, di, table=None):
+    """豊島邸の LED 生値を、検知かどうかに変換する。
+
+    DI1 と DI2 の初期値は B接点（NC）。
+    config の DI_CONTACT があればそれを優先する。
+    指定の無い端子は A接点（NO）のまま残す。
+    """
+    kind = "NO"
+    try:
+        n = int(di)
+    except Exception:
+        n = 0
+    if n in TOYOSHIMA_NC_CHANNELS:
+        kind = "NC"
+    if isinstance(table, dict):
+        raw = table.get(n, table.get(str(n)))
+        if raw:
+            kind = contact_kind(raw)
+    return is_triggered(raw_on, kind)
+
+
+def release_boot_latch(states, active_fn):
+    """起動時に検知中の DI を、次周回の立上りにする。
+
+    渡す真偽は正規化後の検知状態。
+    B接点の LED 点灯は正常待機なので、
+    ここで立上りにはしない。
+    非検知の基準はそのまま残す。
+    """
+    released = []
+    if not isinstance(states, dict):
+        return released
+    for key in list(states.keys()):
+        try:
+            di = int(key)
+        except Exception:
+            continue
+        try:
+            active = bool(active_fn(di))
+        except Exception:
+            continue
+        if not active:
+            continue
+        states[str(key)] = "off"
+        released.append(di)
+    return released
 
 
 def _canon_security_mode(raw):
@@ -539,9 +606,9 @@ class ToyoshimaBaseController:
         追加の async 確認は HTTP ブロック中に欠落するため使わない。
         """
         if new_state == "on" and prev_state != "on":
+            # 退避中も /event は送る。止めるのはリレーだけ。
             if self._chatter_blocks(di):
-                self.log("DI{} silent retreat".format(di))
-                return
+                self.log("DI{} retreat relays held".format(di))
             if self._event_acked.get(di):
                 self.log("DI{} already notified this hold".format(di))
                 return
@@ -565,7 +632,12 @@ class ToyoshimaBaseController:
             return False
 
     def note_chatter_level(self, di, now_ms, active):
-        """張り付き判定。デバウンスミリ秒は変えない。"""
+        """張り付きへ渡すのは検知状態だけ。
+
+        active は正規化後の is_triggered。
+        基板LEDの生値は、呼び出し側で
+        接点を見てから渡す。デバウンスは変えない。
+        """
         guard = getattr(self, "chatter", None)
         if guard is None:
             return
@@ -1159,9 +1231,13 @@ class ToyoshimaMainHouseController(ToyoshimaBaseController):
         rising = new_state == "on" and prev_state != "on"
         if rising:
             if self._chatter_blocks(di):
-                self.log("DI{} silent retreat".format(di))
+                # 点滅も止める。通知だけは残す。
+                self.log("DI{} retreat relays held".format(di))
                 self._di_level[di] = False
                 self._lights_off()
+                if not self._event_acked.get(di):
+                    plan = self.plan_main_response(di)
+                    self._notify_vps("main", di, plan["message"])
                 return
             if di == self.DI_BEAM_FAR:
                 self.note_perimeter_edge(di)
@@ -1622,6 +1698,12 @@ class ToyoshimaMainHouseController(ToyoshimaBaseController):
         if di == self.DI_BEAM_NEAR and self._near_retrigger_blocked():
             self.log("DI2 cooldown ignore")
             return
+        if self._chatter_blocks(di):
+            plan = self.plan_main_response(di)
+            self.note_perimeter_edge(di)
+            self._notify_vps("main", di, plan["message"])
+            self.log("DI{} retreat notify only".format(di))
+            return
         self.note_perimeter_edge(di)
         force = bool(getattr(self, "_force_relay_test", False))
         plan = self.plan_main_response(di)
@@ -2001,12 +2083,16 @@ class ToyoshimaDetachedController(ToyoshimaBaseController):
     def _fire_di(self, di):
         if di not in (self.DI_ROAD, self.DI_PATH):
             return
-        force = bool(getattr(self, "_force_relay_test", False))
-        drive = self._is_armed_now() or force
         if di == self.DI_ROAD:
             msg = "外側・遠センサー検知"
         else:
             msg = "建物側・近センサー検知"
+        if self._chatter_blocks(di):
+            self._notify_vps("detached", di, msg)
+            self.log("DI{} retreat notify only".format(di))
+            return
+        force = bool(getattr(self, "_force_relay_test", False))
+        drive = self._is_armed_now() or force
         if drive:
             if self._can_run_lights():
                 self._set_ch(self.DO_LIGHT, True)

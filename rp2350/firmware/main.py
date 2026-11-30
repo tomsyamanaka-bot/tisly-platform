@@ -57,6 +57,13 @@ except ImportError:
     urequests = None
 
 try:
+    from lib.tisly_chatter_guard import is_triggered as _contact_triggered
+except ImportError:
+    def _contact_triggered(raw_on, contact="NO"):
+        # ライブラリが無いときは A接点。点灯が検知。
+        return bool(raw_on)
+
+try:
     from tisly_ota import has_ota_update_from_body
     from tisly_ota import local_version as ota_local_version
     from tisly_ota import mark_boot_ok
@@ -560,6 +567,43 @@ def read_di_state(di):
 
 
 
+def _itabashi_contact(di):
+
+    """板橋は A接点。表が無い端子も NO。"""
+
+    table = getattr(config, "DI_CONTACT", None)
+
+    if isinstance(table, dict):
+
+        raw = table.get(di, table.get(str(di)))
+
+        if raw:
+
+            return raw
+
+    return "NO"
+
+
+
+def logical_di_state(di):
+
+    """LED生値を検知の on/off に揃える。
+
+    板橋自宅は A接点（NO）。
+    LED消灯が正常待機、点灯が検知。
+    豊島邸の B接点にはここではしない。
+    """
+
+    raw_on = read_di_state(di) == "on"
+
+    if _contact_triggered(raw_on, _itabashi_contact(di)):
+
+        return "on"
+
+    return "off"
+
+
+
 
 
 def _note_chatter_level(di, state):
@@ -704,7 +748,7 @@ def poll_inputs():
 
     for di in sorted(DI_PINS.keys()):
 
-        state = read_di_state(di)
+        state = logical_di_state(di)
 
         key = str(di)
 
@@ -714,11 +758,11 @@ def poll_inputs():
 
             time.sleep_ms(debounce_ms)
 
-            if read_di_state(di) != state:
+            if logical_di_state(di) != state:
 
                 _note_chatter_abort(di)
 
-                _note_chatter_level(di, read_di_state(di))
+                _note_chatter_level(di, logical_di_state(di))
 
                 continue
 
@@ -1479,7 +1523,7 @@ async def async_main():
 
     for di in sorted(DI_PINS.keys()):
 
-        input_states[str(di)] = read_di_state(di)
+        input_states[str(di)] = logical_di_state(di)
 
         log("DI{} GPIO{} → {}".format(di, config.DI_GPIO[di], input_states[str(di)].upper()))
 
@@ -1535,7 +1579,7 @@ async def async_main():
 
     def _read_di_for_confirm(di):
 
-        return read_di_state(di)
+        return logical_di_state(di)
 
     _security.set_di_reader(_read_di_for_confirm)
 

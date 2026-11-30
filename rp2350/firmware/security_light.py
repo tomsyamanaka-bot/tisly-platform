@@ -3,6 +3,9 @@ DI赤外線センサー連動
 段階的防犯ライト制御（uasyncio）
 
 DI1=駐車場センサー / DI2=ガレージセンサー
+板橋の DI1/DI2 は A接点（NO）。
+LED消灯が正常待機、点灯が検知。
+豊島邸の B接点（NC）とは端子ごとに分ける。
 DO2/CH2=外側100V 防犯ライト (GPIO18)
 DO3/CH3=100V投光器 防犯ライト (GPIO19)
 CH1 は電気錠ワンショット専用。防犯ライトでは駆動しない。
@@ -704,7 +707,11 @@ class SecurityLightController:
             return False
 
     def note_chatter_level(self, di, now_ms, active):
-        """張り付き判定。50ms デバウンスは変えない。"""
+        """張り付きへ渡すのは検知状態だけ。
+
+        板橋は A接点なので、LED点灯が検知。
+        active は正規化後。50ms は変えない。
+        """
         guard = getattr(self, "chatter", None)
         if guard is None:
             return
@@ -735,6 +742,19 @@ class SecurityLightController:
             except Exception:
                 pass
 
+    def _notify_retreat_only(self, di):
+        """退避中の立上り。ライトは出さず通知だけ。"""
+        if not self._is_armed_now():
+            self.log("disarmed - retreat notify skipped")
+            return
+        if di == DI_OUTER:
+            self._notify_vps("security event DI1 pattern_a", "A")
+            return
+        if self._perimeter_active():
+            self._notify_vps("security event DI2 pattern_b", "B")
+            return
+        self._notify_vps("security event DI2 pattern_c", "C")
+
     def chatter_sensor_name(self, di):
         if int(di) == DI_OUTER:
             return "駐車場センサー"
@@ -752,8 +772,12 @@ class SecurityLightController:
             return
         if new_state == "on" and prev_state != "on":
             if self._chatter_blocks(di):
-                self.log("DI{} silent retreat".format(di))
+                # 電気錠は触らない。通知だけ残す。
+                self.log("DI{} retreat relays held".format(di))
                 self.silence_for_chatter()
+                if not self._di_confirmed.get(di):
+                    self._di_confirmed[di] = True
+                    self._notify_retreat_only(di)
                 return
             if self._di_confirmed.get(di):
                 self.log("DI{} already latched this hold".format(di))

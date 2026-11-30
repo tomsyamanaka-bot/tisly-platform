@@ -160,7 +160,15 @@ export interface ToyoshimaDiStateV1 {
   label: string;
   /** normal=待機 / detecting=検知中 */
   state: "normal" | "detecting";
+  /** NC は B接点。LED点灯が待機、消灯が検知 */
+  contactType?: "NC" | "NO";
 }
+
+/** 豊島邸ビームの接点。保存済みの点灯設定とは別。 */
+export const TOYOSHIMA_DI_CONTACT_V1: Record<1 | 2, "NC"> = {
+  1: "NC",
+  2: "NC",
+};
 
 export interface ToyoshimaBuildingStateV1 {
   id: ToyoshimaBuildingIdV1;
@@ -475,11 +483,13 @@ function defaultMainBuilding(): ToyoshimaBuildingStateV1 {
         ch: 1,
         label: "赤外線ビーム（遠・外周境界） DI1",
         state: "normal",
+        contactType: "NC",
       },
       {
         ch: 2,
         label: "赤外線ビーム（近・建物アプローチ） DI2",
         state: "normal",
+        contactType: "NC",
       },
     ],
     do: [
@@ -504,8 +514,18 @@ function defaultDetachedBuilding(): ToyoshimaBuildingStateV1 {
       "Waveshare RP2350 6CH Relay Board (子機/拠点2)",
     online: false,
     di: [
-      { ch: 1, label: "道路側 赤外線ビーム (DI1)", state: "normal" },
-      { ch: 2, label: "通路側 赤外線ビーム (DI2)", state: "normal" },
+      {
+        ch: 1,
+        label: "道路側 赤外線ビーム (DI1)",
+        state: "normal",
+        contactType: "NC",
+      },
+      {
+        ch: 2,
+        label: "通路側 赤外線ビーム (DI2)",
+        state: "normal",
+        contactType: "NC",
+      },
     ],
     do: [
       { ch: 1, label: "100V 防犯ライト (DO1)", on: false },

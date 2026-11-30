@@ -249,7 +249,8 @@ describe("firmware-rp2350-ota-v1", () => {
         siteId: "HOME-JP-TOYOSHIMA",
       });
     assert.equal(hb.status, 200);
-    assert.equal(hb.body.update_required, true);
+    assert.equal(hb.body.update_required, false);
+    assert.equal(hb.body.has_ota_update, false);
     assert.ok(hb.body.ota.files.includes("main.py"));
     assert.ok(hb.body.ota.files.includes("toyoshima_security.py"));
     assert.ok(hb.body.ota.skipFiles.includes("config.py"));
@@ -474,8 +475,9 @@ describe("firmware-rp2350-ota-v1", () => {
       "/api/firmware/toyoshima/version?firmware_version=1.2.17"
     );
     assert.equal(prod.status, 200);
-    assert.equal(prod.body.has_ota_update, true);
-    assert.equal(prod.body.update_required, true);
+    assert.equal(prod.body.pending, false);
+    assert.equal(prod.body.has_ota_update, false);
+    assert.equal(prod.body.update_required, false);
     assert.equal(prod.body.force, false);
     assert.deepEqual(prod.body.files, ["boot.py", "lib/tisly_ota.py"]);
     for (const item of prod.body.downloads) {
@@ -495,7 +497,8 @@ describe("firmware-rp2350-ota-v1", () => {
     const stream = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.17&ota_engine=stream"
     );
-    assert.equal(stream.body.update_required, true);
+    assert.equal(stream.body.pending, false);
+    assert.equal(stream.body.update_required, false);
     assert.ok(stream.body.files.includes("toyoshima_security.py"));
     assert.ok(stream.body.files.includes("main.py"));
     assert.equal(
@@ -515,7 +518,8 @@ describe("firmware-rp2350-ota-v1", () => {
     const currentSite = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.29"
     );
-    assert.equal(currentSite.body.update_required, true);
+    assert.equal(currentSite.body.pending, false);
+    assert.equal(currentSite.body.update_required, false);
     assert.equal(
       currentSite.body.version,
       logicVersion("toyoshima_security.py")
@@ -527,7 +531,8 @@ describe("firmware-rp2350-ota-v1", () => {
     const drifted = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.20"
     );
-    assert.equal(drifted.body.update_required, true);
+    assert.equal(drifted.body.pending, false);
+    assert.equal(drifted.body.update_required, false);
     assert.equal(
       drifted.body.version,
       logicVersion("toyoshima_security.py")
@@ -537,7 +542,8 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(itabashi.body.siteId, "itabashi");
     assert.equal(itabashi.body.version, "1.6.16");
-    assert.equal(itabashi.body.update_required, true);
+    assert.equal(itabashi.body.pending, false);
+    assert.equal(itabashi.body.update_required, false);
     assert.equal(itabashi.body.files.includes("mmwave_gpio44.py"), true);
     assert.equal(itabashi.body.files.includes("matrix_lidar.py"), true);
     assert.equal(itabashi.body.files.includes("lib/tisly_wdt.py"), true);
@@ -548,11 +554,13 @@ describe("firmware-rp2350-ota-v1", () => {
     const itabashiPrev = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.9"
     );
-    assert.equal(itabashiPrev.body.update_required, true);
+    assert.equal(itabashiPrev.body.pending, false);
+    assert.equal(itabashiPrev.body.update_required, false);
     const itabashiCurrent = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.15"
     );
-    assert.equal(itabashiCurrent.body.update_required, true);
+    assert.equal(itabashiCurrent.body.pending, false);
+    assert.equal(itabashiCurrent.body.update_required, false);
     const itabashiLatest = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.16"
     );
@@ -560,15 +568,18 @@ describe("firmware-rp2350-ota-v1", () => {
     const itabashi614 = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.14"
     );
-    assert.equal(itabashi614.body.update_required, true);
+    assert.equal(itabashi614.body.pending, false);
+    assert.equal(itabashi614.body.update_required, false);
     const itabashi613 = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.13"
     );
-    assert.equal(itabashi613.body.update_required, true);
+    assert.equal(itabashi613.body.pending, false);
+    assert.equal(itabashi613.body.update_required, false);
     const itabashiOneBehind = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.11"
     );
-    assert.equal(itabashiOneBehind.body.update_required, true);
+    assert.equal(itabashiOneBehind.body.pending, false);
+    assert.equal(itabashiOneBehind.body.update_required, false);
     assert.equal(same.body.version, prod.body.version);
   });
 
@@ -604,13 +615,15 @@ describe("firmware-rp2350-ota-v1", () => {
     const floor = await request(app).get(
       "/api/firmware/WASHMATE001/version?firmware_version=1.2.42"
     );
-    assert.equal(floor.body.update_required, true);
+    assert.equal(floor.body.pending, false);
+    assert.equal(floor.body.update_required, false);
     assert.equal(floor.body.version, live);
     assert.equal(floor.body.force, false);
     const behind = await request(app).get(
       "/api/firmware/ryugasaki/version?firmware_version=1.2.41"
     );
-    assert.equal(behind.body.update_required, true);
+    assert.equal(behind.body.pending, false);
+    assert.equal(behind.body.update_required, false);
     assert.ok(version.body.files.includes("main.py"));
     assert.ok(version.body.files.includes("ryugasaki_security.py"));
     assert.equal(version.body.files.includes("toyoshima_security.py"), false);
@@ -624,7 +637,8 @@ describe("firmware-rp2350-ota-v1", () => {
     const older = await request(app).get(
       "/api/firmware/ryugasaki/version?firmware_version=1.2.20"
     );
-    assert.equal(older.body.update_required, true);
+    assert.equal(older.body.pending, false);
+    assert.equal(older.body.update_required, false);
     const toyoshima = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.34"
     );
@@ -632,7 +646,8 @@ describe("firmware-rp2350-ota-v1", () => {
       toyoshima.body.version,
       logicVersion("toyoshima_security.py")
     );
-    assert.equal(toyoshima.body.update_required, true);
+    assert.equal(toyoshima.body.pending, false);
+    assert.equal(toyoshima.body.update_required, false);
   });
 
   it("toyoshima one patch behind streams the live bundle", async () => {
@@ -645,8 +660,9 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(res.status, 200);
     assert.equal(res.body.version, live);
-    assert.equal(res.body.update_required, true);
-    assert.equal(res.body.has_ota_update, true);
+    assert.equal(res.body.pending, false);
+    assert.equal(res.body.update_required, false);
+    assert.equal(res.body.has_ota_update, false);
     assert.equal(res.body.force, false);
     assert.ok(res.body.files.includes("main.py"));
     assert.ok(res.body.files.includes("toyoshima_security.py"));
@@ -678,7 +694,8 @@ describe("firmware-rp2350-ota-v1", () => {
     const behind = await request(app).get(
       "/api/firmware/keeprising/version?firmware_version=1.2.1"
     );
-    assert.equal(behind.body.update_required, true);
+    assert.equal(behind.body.pending, false);
+    assert.equal(behind.body.update_required, false);
     assert.equal(behind.body.force, false);
     assert.equal(
       behind.body.version,
@@ -734,5 +751,80 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(toyoshima.status, 200);
     assert.match(toyoshima.text, /豊島邸/);
     assert.doesNotMatch(toyoshima.text, /class CoreEngine/);
+  });
+
+  it("legacy auto pending stays off until one site is deployed", async () => {
+    resetTislyOtaStoreForTestV1();
+    const { getDatabase } = await import("../src/db/database.js");
+    const legacy = {
+      sites: {
+        toyoshima: {
+          version: "1.2.80",
+          pending: true,
+          pendingStaging: true,
+          force: false,
+          files: { "main.py": "print(1)" },
+          stagingFiles: {},
+          checksums: {},
+          reported: {
+            "rp2350-toyoshima-main-01": {
+              deviceId: "rp2350-toyoshima-main-01",
+              firmwareVersion: "1.2.80",
+              reportedAt: "2026-11-30T00:00:00.000Z",
+            },
+          },
+        },
+        itabashi: {
+          version: "1.6.16",
+          pending: true,
+          pendingStaging: false,
+          force: true,
+          files: {},
+          stagingFiles: {},
+          checksums: {},
+          reported: {},
+        },
+      },
+      updatedAt: "2026-11-30T00:00:00.000Z",
+    };
+    getDatabase()
+      .prepare(
+        `INSERT INTO tisly_rp2350_ota_v1 (id, state_json, updated_at)
+         VALUES (?, ?, ?)`
+      )
+      .run("global", JSON.stringify(legacy), legacy.updatedAt);
+    const toyoshima = await request(app).get(
+      "/api/firmware/toyoshima/version?firmware_version=1.2.80&ota_engine=stream"
+    );
+    assert.equal(toyoshima.body.pending, false);
+    assert.equal(toyoshima.body.force, false);
+    assert.equal(toyoshima.body.has_ota_update, false);
+    assert.equal(toyoshima.body.update_required, false);
+    const itabashi = await request(app).get(
+      "/api/firmware/itabashi/version?firmware_version=1.6.10"
+    );
+    assert.equal(itabashi.body.pending, false);
+    assert.equal(itabashi.body.force, false);
+    assert.equal(itabashi.body.has_ota_update, false);
+    const hb = await request(app)
+      .post("/api/home/v1/toyoshima/heartbeat")
+      .send({
+        building: "main",
+        deviceId: "rp2350-toyoshima-main-01",
+        firmware_version: "1.2.80",
+        ota_engine: "stream",
+        siteId: "HOME-JP-TOYOSHIMA",
+      });
+    assert.equal(hb.body.has_ota_update, false);
+    assert.equal(hb.body.update_required, false);
+    const deploy = await request(app)
+      .post("/api/firmware/toyoshima/deploy")
+      .send({ channel: "production", confirmProduction: true });
+    assert.equal(deploy.body.sites[0].pending, true);
+    assert.equal(deploy.body.sites[0].has_ota_update, true);
+    const itabashiAfter = await request(app).get(
+      "/api/firmware/itabashi/version?firmware_version=1.6.10"
+    );
+    assert.equal(itabashiAfter.body.pending, false);
   });
 });

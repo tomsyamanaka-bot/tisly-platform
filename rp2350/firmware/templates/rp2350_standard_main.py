@@ -948,15 +948,8 @@ class ChatterGuard:
             return False
         return _diff(now_ms, since) >= STUCK_MS
 
-    def _recover(self, ch, now_ms):
-        if ch not in self._retreat:
-            return
-        if self._stuck_now(ch, now_ms):
-            self._last_fault[ch] = int(now_ms)
-            return
-        last = self._last_fault.get(ch, self._retreat[ch]["since"])
-        if _diff(now_ms, last) < RECOVER_MS:
-            return
+    def _clear_retreat(self, ch):
+        """退避を1回だけ解く。理由は通知に残す。"""
         reason = self._retreat[ch]["reason"]
         del self._retreat[ch]
         self._chatters[ch] = []
@@ -964,6 +957,23 @@ class ChatterGuard:
         self._pending.append(
             {"di": ch, "phase": "clear", "reason": reason}
         )
+
+    def _recover(self, ch, now_ms):
+        if ch not in self._retreat:
+            return
+        if self._stuck_now(ch, now_ms):
+            self._last_fault[ch] = int(now_ms)
+            return
+        # 張り付きは、入力が戻った瞬間に解く。
+        # 15分待つと、試験中の再検知まで消える。
+        reason = self._retreat[ch]["reason"]
+        if reason == "stuck":
+            self._clear_retreat(ch)
+            return
+        last = self._last_fault.get(ch, self._retreat[ch]["since"])
+        if _diff(now_ms, last) < RECOVER_MS:
+            return
+        self._clear_retreat(ch)
 
 
 def event_payload(site_id, device_id, sensor_name, event):

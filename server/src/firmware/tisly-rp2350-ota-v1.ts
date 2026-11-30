@@ -108,6 +108,11 @@ interface TislyOtaStoreV1 {
   updatedAt: string;
   /** この製品版では全現場の配信予約を済ませた */
   armedRelease?: string | null;
+  /**
+   * true のあと、心拍や起動では pending を立てない。
+   * 予約は /app の単一物件ボタンだけ。
+   */
+  manualOtaOnly?: boolean;
 }
 
 interface SiteProfileV1 {
@@ -611,7 +616,12 @@ function parseSiteState(
 }
 
 function emptyStore(): TislyOtaStoreV1 {
-  return { sites: {}, updatedAt: nowIso(), armedRelease: null };
+  return {
+    sites: {},
+    updatedAt: nowIso(),
+    armedRelease: null,
+    manualOtaOnly: true,
+  };
 }
 
 function loadStore(): TislyOtaStoreV1 {
@@ -634,7 +644,7 @@ function loadStore(): TislyOtaStoreV1 {
         sites[key] = parseSiteState(key, sitesRaw[key]);
       }
     }
-    return {
+    const store: TislyOtaStoreV1 = {
       sites,
       updatedAt:
         typeof parsed.updatedAt === "string"
@@ -644,7 +654,26 @@ function loadStore(): TislyOtaStoreV1 {
         typeof parsed.armedRelease === "string"
           ? parsed.armedRelease
           : null,
+      manualOtaOnly: parsed.manualOtaOnly === true,
     };
+    /* 旧ストアは心拍で pending を立てていた。
+       最初の読込で一度だけ外し、以後は
+       /app の単一物件ボタンだけが予約する。 */
+    if (!store.manualOtaOnly) {
+      for (const site of Object.values(store.sites)) {
+        if (!site) continue;
+        site.pending = false;
+        site.pendingStaging = false;
+        site.force = false;
+      }
+      store.manualOtaOnly = true;
+      try {
+        saveStore(store);
+      } catch {
+        /* 書けなくても、この応答の予約は外す */
+      }
+    }
+    return store;
   } catch {
     return emptyStore();
   }
@@ -656,6 +685,7 @@ function saveStore(store: TislyOtaStoreV1): void {
     sites: { ...store.sites },
     updatedAt: nowIso(),
     armedRelease: store.armedRelease ?? null,
+    manualOtaOnly: store.manualOtaOnly !== false,
   };
   getDatabase()
     .prepare(
@@ -864,41 +894,26 @@ export function getTislyOtaVersionV1(input: {
       ? site.reported[input.deviceId].firmwareVersion
       : pickRunningVersion(site));
   const reportedExact = String(reported || "").trim();
-  /* 現場ターゲットより古い実機だけ更新する。新しい実機は戻さない */
+  /* 古い豊島邸へ渡すファイルの大きさだけを決める。
+     ここでは予約も更新フラグも立てない。 */
   const deviceBehind = deviceNeedsSiteFirmwareUpdateV1(
     input.siteKey,
     reportedExact
   );
   const reportedCore = looseSemverV1(reportedExact);
   const targetCore = looseSemverV1(version);
-  const behindAdvertised =
-    Boolean(reportedCore) &&
-    Boolean(targetCore) &&
-    compareSemverV1(reportedCore as string, targetCore as string) < 0;
   const atOrAboveTarget =
     Boolean(reportedCore) &&
     Boolean(targetCore) &&
     compareSemverV1(reportedCore as string, targetCore as string) >= 0;
-  if (deviceBehind || behindAdvertised) {
-    if (channel === "staging") {
-      if (!site.pendingStaging) {
-        site.pendingStaging = true;
-        site.lastStagingDeployAt = nowIso();
-        store.sites[input.siteKey] = site;
-        saveStore(store);
-      }
-    } else if (!site.pending) {
-      site.pending = true;
-      if (!site.lastDeployAt) site.lastDeployAt = nowIso();
-      store.sites[input.siteKey] = site;
-      saveStore(store);
-    }
-  }
+  /* 心拍と版の照会では予約しない。
+     pending は /app の単一物件ボタンだけ。
+     実機が古くても、予約が無いあいだは
+     更新フラグを立てない。 */
   const pendingForOffer =
     channel === "staging" ? site.pendingStaging : site.pending;
   const hasUpdate =
     Boolean(site.force) ||
-    behindAdvertised ||
     (pendingForOffer && !atOrAboveTarget);
   const updateUrl = `/api/firmware/${input.siteKey}/version?channel=${channel}`;
   const scriptBaseUrl = `/api/firmware/${input.siteKey}/script?channel=${channel}`;
@@ -1037,6 +1052,13 @@ export function armTislyOtaForNewReleaseV1(release?: string): {
   release: string;
   sites: TislyOtaSiteKeyV1[];
 } {
+  try {
+    /* 起動時に旧い自動予約を一度だけ外す。
+       ここでは新しい pending を立てない。 */
+    loadStore();
+  } catch {
+    /* ストアが無くてもサーバー起動は続ける */
+  }
   const current = String(release || readProductReleaseV1() || "").trim();
   if (!current) return { armed: false, release: "", sites: [] };
   return { armed: false, release: current, sites: [] };

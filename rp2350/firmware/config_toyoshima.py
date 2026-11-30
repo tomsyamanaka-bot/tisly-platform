@@ -88,16 +88,27 @@ DI_GPIO = {
     8: 16,
 }
 
-# 入力は active-low（接点 ON = GPIO LOW）
+# 入力は active-low（基板LED点灯 = GPIO LOW）
+# これは電気極性。接点の NC/NO とは別。
 DI_ACTIVE_LOW = True
+
+# 母屋 DI1（遠）と DI2（近）は B接点（NC）。
+# 基板LEDの点灯が正常待機。
+# 遮光や断線で LED が消えると検知。
+# OTA は config.py を上書きしない。
+# 実機にこの表が無くても、ファームの初期値は NC。
+DI_CONTACT = {
+    1: "NC",
+    2: "NC",
+}
 
 # DI ハードデバウンス（ms）— 豊島邸 100ms
 DI_DEBOUNCE_MS = 100
 
 # ファームウェア版
-FIRMWARE_VERSION = "1.2.81"
+FIRMWARE_VERSION = "1.2.83"
 
 # 全現場共通 OTA（config.py 自体は遠隔上書きしない）
 OTA_SITE = "toyoshima"
-OTA_VERSION = "1.2.81"
+OTA_VERSION = "1.2.83"
 OTA_CHANNEL = "production"

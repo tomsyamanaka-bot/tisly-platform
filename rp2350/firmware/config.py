@@ -54,8 +54,17 @@ DI_GPIO = {
     8: 16,
 }
 
-# 入力は active-low（接点 ON = GPIO LOW）
+# 入力は active-low（基板LED点灯 = GPIO LOW）
+# これは電気極性。接点の NC/NO とは別。
 DI_ACTIVE_LOW = True
+
+# 板橋自宅 DI1/DI2 は A接点（NO）。
+# 基板LEDの消灯が正常待機、点灯が検知。
+# 豊島邸の B接点（NC）とは端子ごとに分ける。
+DI_CONTACT = {
+    1: "NO",
+    2: "NO",
+}
 
 # リレーは HIGH=コイルON（Waveshare 02_MQTT 準拠）
 # True にすると全CHの HIGH/LOW を反転する

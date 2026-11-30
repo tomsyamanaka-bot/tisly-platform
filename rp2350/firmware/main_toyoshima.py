@@ -63,6 +63,8 @@ class _FallbackConfig:
     DI_GPIO = {1: 9, 2: 10, 3: 11, 4: 12, 5: 13, 6: 14, 7: 15, 8: 16}
     DI_ACTIVE_LOW = True
     DI_DEBOUNCE_MS = 100
+    # 母屋 DI1/DI2 は B接点。LED点灯が待機。
+    DI_CONTACT = {1: "NC", 2: "NC"}
     FIRMWARE_VERSION = "safe-mode"
     OTA_SITE = "toyoshima"
     OTA_VERSION = "0.0.0"
@@ -97,6 +99,8 @@ try:
         send_heartbeat_with_retry,
         send_toyoshima_event,
         send_toyoshima_heartbeat,
+        release_boot_latch,
+        di_is_triggered,
     )
 except Exception as _logic_exc:
     # 制御ロジックが壊れても OTA 待機だけは動かす。
@@ -165,6 +169,25 @@ except Exception as _logic_exc:
 
     def send_toyoshima_heartbeat(*_args, **_kwargs):
         return False
+
+    def release_boot_latch(states, active_fn):
+        return []
+
+    def di_is_triggered(raw_on, di, table=None):
+        led = bool(raw_on)
+        try:
+            n = int(di)
+        except Exception:
+            n = 0
+        kind = "NC" if n in (1, 2) else "NO"
+        if isinstance(table, dict):
+            raw = table.get(n, table.get(str(n)))
+            if raw:
+                text = str(raw).strip().upper()
+                kind = "NC" if text in ("NC", "B") else "NO"
+        if kind == "NC":
+            return not led
+        return led
 
 try:
     import urequests
@@ -1599,12 +1622,29 @@ def set_ch_output(channel, on):
 
 
 def read_di_state(di):
+    """基板LEDの生値。点灯が on。接点の検知ではない。"""
     if di not in DI_PINS:
         return "off"
     raw = DI_PINS[di].value()
     if _di_active_low:
         return "on" if raw == 0 else "off"
     return "on" if raw == 1 else "off"
+
+
+def read_logical_di(di):
+    """LED生値を、検知の on/off に揃える。
+
+    豊島邸の DI1 と DI2 は B接点（NC）。
+    LED点灯は正常待機、消灯が検知。
+    それ以外の端子は A接点（NO）のまま。
+    """
+    raw_on = read_di_state(di) == "on"
+    table = getattr(config, "DI_CONTACT", None)
+    try:
+        triggered = di_is_triggered(raw_on, di, table)
+    except Exception:
+        triggered = (not raw_on) if int(di) in (1, 2) else raw_on
+    return "on" if triggered else "off"
 
 
 def _note_chatter_level(di, state):
@@ -1688,14 +1728,14 @@ def poll_inputs():
         getattr(config, "DI_DEBOUNCE_MS", DI_DEBOUNCE_MS)
     )
     for di in sorted(DI_PINS.keys()):
-        state = read_di_state(di)
+        state = read_logical_di(di)
         key = str(di)
         _note_chatter_level(di, state)
         if input_states[key] != state:
             time.sleep_ms(debounce_ms)
-            if read_di_state(di) != state:
+            if read_logical_di(di) != state:
                 _note_chatter_abort(di)
-                _note_chatter_level(di, read_di_state(di))
+                _note_chatter_level(di, read_logical_di(di))
                 continue
             prev = input_states[key]
             input_states[key] = state
@@ -2508,7 +2548,7 @@ async def async_main():
     _boot_do_off()
 
     for di in sorted(DI_PINS.keys()):
-        input_states[str(di)] = read_di_state(di)
+        input_states[str(di)] = read_logical_di(di)
 
     ifconfig = init_ethernet(hard_reset=True)
     kick_watchdog(_wdt)
@@ -2556,7 +2596,8 @@ async def async_main():
                 set_ch_output, _forward_event
             )
             log("母屋 遠近ビームセンサー制御を有効化")
-        _security.set_di_reader(read_di_state)
+        _security.set_di_reader(read_logical_di)
+        log("beam DI1/DI2 NC (LED on=idle)")
         try:
             bind_fan_output(set_ch_output)
         except Exception as fan_bind_exc:
@@ -2625,6 +2666,17 @@ async def async_main():
         log("event retry loop start ({} ms)".format(EVENT_RETRY_MS))
     except Exception as ev_exc:
         log_error("event retry start: {}".format(ev_exc))
+
+    # 起動時に検知中の DI だけ、次の周回で立上りにする。
+    # B接点の LED 点灯は正常待機なので対象外。
+    try:
+        held = release_boot_latch(
+            input_states, lambda di: read_logical_di(di) == "on"
+        )
+        if held:
+            log("boot DI active {}".format(held))
+    except Exception as boot_di_exc:
+        log_error("boot DI latch: {}".format(boot_di_exc))
 
     while True:
         kick_watchdog(_wdt)

@@ -57,6 +57,9 @@ export interface CustomerSiteDeviceBlueprintV1 {
   defaultScheduleEnd: string;
   defaultDi1Label: string;
   defaultDi2Label: string;
+  /** NC は B接点、NO は A接点 */
+  di1Contact?: "NC" | "NO";
+  di2Contact?: "NC" | "NO";
   heartbeatIntervalSec: number;
   heartbeatOfflineMs: number;
 }
@@ -94,6 +97,8 @@ const TOYOSHIMA_BLUEPRINT: CustomerSiteDeviceBlueprintV1 = {
   defaultScheduleEnd: "06:00",
   defaultDi1Label: "遠近ビーム1",
   defaultDi2Label: "遠近ビーム2",
+  di1Contact: "NC",
+  di2Contact: "NC",
   heartbeatIntervalSec: 300,
   heartbeatOfflineMs: 5 * 60 * 1000 + 30 * 1000,
 };
@@ -107,6 +112,8 @@ const ITABASHI_BLUEPRINT: CustomerSiteDeviceBlueprintV1 = {
   defaultScheduleEnd: "06:00",
   defaultDi1Label: "駐車場センサー",
   defaultDi2Label: "ガレージセンサー",
+  di1Contact: "NO",
+  di2Contact: "NO",
   heartbeatIntervalSec: 300,
   heartbeatOfflineMs: 5 * 60 * 1000 + 30 * 1000,
 };
