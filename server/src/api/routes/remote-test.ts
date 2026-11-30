@@ -463,6 +463,7 @@ async function handleDeviceHeartbeat(req: Request, res: Response): Promise<void>
     resetReason: bodyRec.reset_reason ?? bodyRec.resetReason,
     doLimitCuts: bodyRec.do_limit_cuts ?? bodyRec.doLimitCuts,
     disconnectSec: bodyRec.disconnect_sec ?? bodyRec.disconnectSec,
+    inputStates: inputStates ?? undefined,
   });
   noteItabashiMmwaveDiagV1({
     firmwareVersion:

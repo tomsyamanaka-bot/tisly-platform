@@ -18,6 +18,7 @@ import {
 import { sendWebPush } from "../notification/channels/web-push.js";
 import { decideStaffNotifyV1 } from "../notification/staff-notify-policy-v1.js";
 import { applyDeviceHealthV1 } from "./home-device-health-apply-v1.js";
+import { observeChatterProtectSampleV1 } from "./home-chatter-protect-v1.js";
 import { applyCabinetTempV1, applySensorPushGateV1 } from "./home-ops-safety-apply-v1.js";
 import {
   isMaintenanceActiveV1,
@@ -500,6 +501,15 @@ function readTemp(raw: unknown): number | null {
  * 5分ハートビートを記録する。
  * センサー入力はここでは更新しない。
  */
+/** 保護解除が見る、いまの入力。検知中だけ true。 */
+export function ryugasakiChatterDiLevelsV1(): Record<number, boolean> {
+  return {
+    1: Boolean(runtime.inputs[1]),
+    2: Boolean(runtime.inputs[2]),
+    3: Boolean(runtime.inputs[3]),
+  };
+}
+
 export async function recordRyugasakiHeartbeatV1(input: {
   deviceId?: string | null;
   boardTemp?: unknown;
@@ -508,6 +518,7 @@ export async function recordRyugasakiHeartbeatV1(input: {
   resetReason?: unknown;
   doLimitCuts?: unknown;
   disconnectSec?: unknown;
+  inputStates?: unknown;
 }): Promise<{ online: true; boardTempC: number | null }> {
   runtime.lastHeartbeatAt = nowIso();
   resetShellyOutageRetriesV1(HOME_JP_RYUGASAKI_SITE_ID_V1);
@@ -528,6 +539,20 @@ export async function recordRyugasakiHeartbeatV1(input: {
     doLimitCuts: input.doLimitCuts,
     disconnectSec: input.disconnectSec,
   });
+  try {
+    observeChatterProtectSampleV1({
+      siteId: HOME_JP_RYUGASAKI_SITE_ID_V1,
+      uptimeSec: input.uptimeSec,
+      resetReason: input.resetReason,
+      inputStates: input.inputStates,
+      levels: ryugasakiChatterDiLevelsV1(),
+    });
+  } catch (err) {
+    console.error(
+      "[chatter-protect] ryugasaki",
+      err instanceof Error ? err.message : err
+    );
+  }
   if (temp != null) {
     runtime.boardTempC = temp;
     await applyCabinetTempV1({

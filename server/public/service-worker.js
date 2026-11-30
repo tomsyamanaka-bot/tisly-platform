@@ -16,7 +16,8 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2623-ota-single-site";
+const SW_VERSION = "tisly-pwa-v2624-chatter-release";
+/* tisly-pwa-v2623-ota-single-site */
 /* tisly-pwa-v2622-shelly-every-site */
 /* tisly-pwa-v2620-chatter-protect */
 /* tisly-pwa-v2617-shelly-site-split */

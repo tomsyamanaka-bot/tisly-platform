@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   CHATTER_CUSTOMER_BADGE_V1,
+  CHATTER_RECOVER_MS_V1,
+  CHATTER_RELEASE_BLOCK_V1,
   CHATTER_STAFF_BADGE_V1,
   CHATTER_STAFF_LOG_V1,
   CHATTER_STAFF_TITLE_V1,
   chatterProtectBlocksCustomerPushV1,
   chatterProtectViewV1,
+  chatterReleaseBlockedReasonV1,
   chatterStaffBodyV1,
   ingestChatterProtectV1,
+  observeChatterProtectSampleV1,
+  reconcileChatterProtectV1,
+  releaseChatterProtectForSiteV1,
   resetChatterProtectForTestV1,
+  useChatterProtectFileForTestV1,
 } from "../src/home/home-chatter-protect-v1.js";
+import { resetDeviceHealthForTestV1 } from "../src/home/home-device-health-v1.js";
 import { applySensorPushGateV1 } from "../src/home/home-ops-safety-apply-v1.js";
 import { resetOpsSafetyForTestV1 } from "../src/home/home-ops-safety-v1.js";
 import {
@@ -131,5 +142,245 @@ describe("chatter protect staff routing", () => {
       nowMs: T0,
     });
     assert.equal(gate.allowCustomerPush, false);
+  });
+});
+
+describe("chatter protect auto release", () => {
+  const normal = { 1: false, 2: false };
+
+  it("clears after 15 quiet minutes on status reconcile", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      sensorName: "赤外線ビーム（遠）",
+      phase: "enter",
+      nowMs: T0,
+    });
+    ingestChatterProtectV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      di: 1,
+      sensorName: "駐車場センサー",
+      phase: "enter",
+      nowMs: T0,
+    });
+    const early = reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_RECOVER_MS_V1 - 1,
+      levels: normal,
+    });
+    assert.deepEqual(early.cleared, []);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+
+    const due = reconcileChatterProtectV1({
+      siteId: "SEC-JP-TOYOSHIMA-001",
+      nowMs: T0 + CHATTER_RECOVER_MS_V1,
+      levels: normal,
+    });
+    assert.deepEqual(due.cleared, [1]);
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+    assert.equal(chatterProtectBlocksCustomerPushV1(SITE, 1), false);
+    assert.equal(
+      chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active,
+      true
+    );
+  });
+
+  it("keeps protection while that input is still detecting", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 2,
+      phase: "enter",
+      nowMs: T0,
+    });
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_RECOVER_MS_V1 + 1000,
+      levels: { 2: true },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_RECOVER_MS_V1 + 1000 + CHATTER_RECOVER_MS_V1,
+      levels: { 2: false },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+  });
+
+  it("clears an old flag when uptime drops and DI is normal", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0,
+    });
+    ingestChatterProtectV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      di: 2,
+      phase: "enter",
+      nowMs: T0,
+    });
+    const first = observeChatterProtectSampleV1({
+      siteId: SITE,
+      nowMs: T0 + 1000,
+      uptimeSec: 900,
+      resetReason: "PWRON",
+      levels: normal,
+    });
+    assert.equal(first.restarted, false);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+    const reboot = observeChatterProtectSampleV1({
+      siteId: "TOYOSHIMA001",
+      nowMs: T0 + 2000,
+      uptimeSec: 12,
+      resetReason: "PWRON",
+      levels: { 1: false },
+    });
+    assert.equal(reboot.restarted, true);
+    assert.deepEqual(reboot.cleared, [1]);
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+    assert.equal(
+      chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active,
+      true
+    );
+  });
+
+  it("clears on a fresh power-on when DI is already normal", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0,
+    });
+    const boot = observeChatterProtectSampleV1({
+      siteId: SITE,
+      nowMs: T0 + 5000,
+      uptimeSec: 20,
+      resetReason: "PWRON",
+      levels: { 1: false },
+    });
+    assert.equal(boot.restarted, true);
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+  });
+
+  it("does not clear on reboot while the input is detecting", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0,
+    });
+    observeChatterProtectSampleV1({
+      siteId: SITE,
+      nowMs: T0 + 1000,
+      uptimeSec: 400,
+      levels: { 1: true },
+    });
+    const reboot = observeChatterProtectSampleV1({
+      siteId: SITE,
+      nowMs: T0 + 2000,
+      uptimeSec: 8,
+      resetReason: "PWRON",
+      levels: { 1: true },
+    });
+    assert.equal(reboot.restarted, true);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+  });
+
+  it("writes the clear to the file and the memory copy together", () => {
+    const file = path.join(
+      os.tmpdir(),
+      `tisly-chatter-${process.pid}.json`
+    );
+    try {
+      useChatterProtectFileForTestV1(file);
+      ingestChatterProtectV1({
+        siteId: SITE,
+        di: 1,
+        phase: "enter",
+        nowMs: T0,
+      });
+      const before = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        slots: Record<string, unknown>;
+      };
+      assert.ok(before.slots["HOME-JP-TOYOSHIMA:DI1"]);
+      releaseChatterProtectForSiteV1(SITE);
+      const after = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        slots: Record<string, unknown>;
+      };
+      assert.deepEqual(after.slots, {});
+      assert.equal(chatterProtectViewV1(SITE).active, false);
+    } finally {
+      resetChatterProtectForTestV1();
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  it("shows the staff release control and hides it from customers", () => {
+    const root = path.join(process.cwd(), "public");
+    const staff = fs.readFileSync(
+      path.join(root, "security-v1.html"),
+      "utf8"
+    );
+    const customer = fs.readFileSync(
+      path.join(root, "security-customer-v1.html"),
+      "utf8"
+    );
+    const script = fs.readFileSync(
+      path.join(root, "js/features/security/chatter-protect-badge-v1.js"),
+      "utf8"
+    );
+    assert.match(staff, /sf-chatter-release/);
+    assert.match(staff, /保護を今すぐ解除/);
+    assert.doesNotMatch(customer, /sf-chatter-release/);
+    assert.doesNotMatch(customer, /保護を今すぐ解除/);
+    assert.match(script, /customerView\(\)/);
+    assert.match(script, /button\.remove\(\)/);
+    assert.match(script, /\/api\/home\/v1\/chatter-protect\/release/);
+    assert.equal(
+      chatterReleaseBlockedReasonV1({
+        hasSession: true,
+        scope: "customer",
+        role: "owner",
+        surface: "customer",
+      }),
+      CHATTER_RELEASE_BLOCK_V1
+    );
+    assert.equal(
+      chatterReleaseBlockedReasonV1({
+        hasSession: true,
+        scope: "customer",
+        role: "owner",
+        surface: "staff",
+      }),
+      CHATTER_RELEASE_BLOCK_V1
+    );
+    assert.equal(
+      chatterReleaseBlockedReasonV1({
+        hasSession: false,
+        scope: null,
+        role: null,
+        surface: "staff",
+      }),
+      CHATTER_RELEASE_BLOCK_V1
+    );
+    assert.equal(
+      chatterReleaseBlockedReasonV1({
+        hasSession: true,
+        scope: "platform",
+        role: "admin",
+        surface: "staff",
+      }),
+      null
+    );
   });
 });

@@ -229,6 +229,10 @@ export function registerKeepRisingSecurityRoutesV1(router: Router): void {
         disconnectSec:
           req.body?.disconnect_sec ?? req.body?.disconnectSec,
         outputs: req.body?.outputs,
+        inputStates:
+          req.body?.inputStates ??
+          req.body?.input_states ??
+          req.body?.inputs,
       });
       const kitting = extractTislyKittingFromHeartbeatV1(req.body);
       const ota = recordTislyOtaDeviceFirmwareV1({

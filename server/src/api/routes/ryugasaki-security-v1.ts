@@ -169,6 +169,10 @@ export function registerRyugasakiSecurityRoutesV1(router: Router): void {
         doLimitCuts: req.body?.do_limit_cuts ?? req.body?.doLimitCuts,
         disconnectSec:
           req.body?.disconnect_sec ?? req.body?.disconnectSec,
+        inputStates:
+          req.body?.inputStates ??
+          req.body?.input_states ??
+          req.body?.inputs,
       });
       const kitting = extractTislyKittingFromHeartbeatV1(req.body);
       const ota = recordTislyOtaDeviceFirmwareV1({

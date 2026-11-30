@@ -4158,3 +4158,20 @@ body.sf-customer .sf-life-modal {
   color: #0f172a;
   font-weight: 700;
 }
+
+.sf-chatter-release {
+  min-height: 56px;
+  width: 100%;
+  margin-top: 12px;
+  border: none;
+  border-radius: 14px;
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.sf-chatter-release[hidden] {
+  display: none;
+}

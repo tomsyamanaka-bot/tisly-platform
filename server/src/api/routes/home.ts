@@ -153,7 +153,13 @@ import {
   opsSiteDisplayNameV1,
   startMaintenanceV1,
 } from "../../home/home-ops-safety-v1.js";
-import { chatterProtectViewV1 } from "../../home/home-chatter-protect-v1.js";
+import {
+  chatterProtectViewV1,
+  chatterReleaseBlockedReasonV1,
+  reconcileChatterProtectV1,
+  releaseChatterProtectForSiteV1,
+} from "../../home/home-chatter-protect-v1.js";
+import { readChatterLiveLevelsV1 } from "../../home/home-chatter-protect-live-v1.js";
 import { applyChatterProtectV1 } from "../../home/home-chatter-protect-apply-v1.js";
 import { deviceHealthViewV1 } from "../../home/home-device-health-v1.js";
 import {
@@ -1243,9 +1249,60 @@ homeRouter.get("/chatter-protect", (req, res) => {
     res.status(400).json({ ok: false, error: "siteId required" });
     return;
   }
+  res.setHeader("Cache-Control", "no-store");
+  /* 状態を返す前に、15分正常と再起動を反映する */
+  reconcileChatterProtectV1({
+    siteId,
+    levels: readChatterLiveLevelsV1(siteId),
+    honorHealthReboot: true,
+  });
   const view = chatterProtectViewV1(siteId);
   res.json({
     ok: true,
+    siteId,
+    siteName: opsSiteDisplayNameV1(siteId),
+    active: view.active,
+    staffBadge: view.staffBadge,
+    customerBadge: view.customerBadge,
+    logLabel: view.logLabel,
+    sensors: view.sensors,
+    customerPush: false,
+  });
+});
+
+/**
+ * 社内画面だけの手動解除。
+ * お客様画面と顧客アカウントは拒否する。
+ */
+homeRouter.post("/chatter-protect/release", (req, res) => {
+  const siteId = String(req.body?.siteId ?? "").trim();
+  if (!siteId) {
+    res.status(400).json({ ok: false, error: "siteId required" });
+    return;
+  }
+  const bearer = String(req.header("authorization") || "");
+  const token = bearer.startsWith("Bearer ")
+    ? bearer.slice(7).trim()
+    : "";
+  const session = token ? resolveAnySession(token) : null;
+  const blocked = chatterReleaseBlockedReasonV1({
+    hasSession: Boolean(session),
+    scope: session && "scope" in session ? session.scope : null,
+    role: session?.role ?? null,
+    surface: shellyRebootSurfaceFromRequestV1({
+      surfaceHeader: req.header("x-tisly-surface"),
+      referer: req.header("referer"),
+    }),
+  });
+  if (blocked) {
+    res.status(403).json({ ok: false, error: blocked });
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  const view = releaseChatterProtectForSiteV1(siteId);
+  res.json({
+    ok: true,
+    released: true,
     siteId,
     siteName: opsSiteDisplayNameV1(siteId),
     active: view.active,
@@ -2379,6 +2436,10 @@ homeRouter.post("/itabashi/heartbeat", (req, res) => {
     resetReason: req.body?.reset_reason ?? req.body?.resetReason,
     doLimitCuts: req.body?.do_limit_cuts ?? req.body?.doLimitCuts,
     disconnectSec: req.body?.disconnect_sec ?? req.body?.disconnectSec,
+    inputStates:
+      req.body?.inputStates ??
+      req.body?.input_states ??
+      req.body?.inputs,
   });
   noteItabashiMmwaveDiagV1({
     firmwareVersion:

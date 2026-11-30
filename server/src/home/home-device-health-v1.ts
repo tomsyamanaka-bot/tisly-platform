@@ -419,3 +419,35 @@ export function markStaffLinkPushV1(
   else slot.lastShortRebootPushMs = nowMs;
   saveState(state);
 }
+
+/**
+ * 保護が始まったあと、稼働秒が戻っていれば
+ * 実機は再起動している。
+ */
+export function deviceUptimeRolledBackSinceV1(
+  siteId: string,
+  sinceMs: number
+): boolean {
+  try {
+    const state = loadState();
+    const slot = state.slots[canonicalOpsSiteKeyV1(siteId)];
+    if (!slot || !Array.isArray(slot.history)) return false;
+    let prev: number | null = null;
+    for (const row of slot.history) {
+      const up = row.uptimeSec;
+      if (up == null || !Number.isFinite(up)) continue;
+      const at = Date.parse(row.at);
+      if (!Number.isFinite(at) || at + 1000 < sinceMs) {
+        prev = up;
+        continue;
+      }
+      if (prev != null && up + DEVICE_HEALTH_ROLLBACK_SEC_V1 < prev) {
+        return true;
+      }
+      prev = up;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}

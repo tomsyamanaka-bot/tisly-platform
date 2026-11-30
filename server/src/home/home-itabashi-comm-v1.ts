@@ -13,6 +13,7 @@ import {
   isHeartbeatOnlineV1,
 } from "./home-heartbeat-standard-v1.js";
 import { applyDeviceHealthV1 } from "./home-device-health-apply-v1.js";
+import { observeChatterProtectSampleV1 } from "./home-chatter-protect-v1.js";
 import { applyCabinetTempV1 } from "./home-ops-safety-apply-v1.js";
 import {
   isMaintenanceActiveV1,
@@ -356,6 +357,7 @@ export function recordItabashiHeartbeatV1(input?: {
   resetReason?: unknown;
   doLimitCuts?: unknown;
   disconnectSec?: unknown;
+  inputStates?: unknown;
 }): ItabashiStatusSsotV1 {
   const at = nowIso();
   void deliverCommRecoveryV1({
@@ -390,6 +392,19 @@ export function recordItabashiHeartbeatV1(input?: {
     doLimitCuts: input?.doLimitCuts,
     disconnectSec: input?.disconnectSec,
   });
+  try {
+    observeChatterProtectSampleV1({
+      siteId: HOME_ITABASHI_LIVE_SITE_ID_V1,
+      uptimeSec: input?.uptimeSec,
+      resetReason: input?.resetReason,
+      inputStates: input?.inputStates,
+    });
+  } catch (err) {
+    console.error(
+      "[chatter-protect] itabashi",
+      err instanceof Error ? err.message : err
+    );
+  }
   return buildItabashiStatusSsotV1();
 }
 

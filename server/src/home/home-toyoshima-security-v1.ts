@@ -24,6 +24,7 @@ import {
   isHeartbeatOnlineV1,
 } from "./home-heartbeat-standard-v1.js";
 import { applyDeviceHealthV1 } from "./home-device-health-apply-v1.js";
+import { observeChatterProtectSampleV1 } from "./home-chatter-protect-v1.js";
 import { applyCabinetTempV1, applySensorPushGateV1 } from "./home-ops-safety-apply-v1.js";
 import {
   isMaintenanceActiveV1,
@@ -660,6 +661,18 @@ export function touchToyoshimaDeviceCommV1(
   getBuilding(building).online = true;
 }
 
+/** 保護解除が見る、いまのビーム。検知中だけ true。 */
+export function toyoshimaChatterDiLevelsV1(): Record<number, boolean> {
+  const levels: Record<number, boolean> = {};
+  for (const row of runtime.main.di) {
+    levels[row.ch] = row.state === "detecting";
+  }
+  for (const row of runtime.detached.di) {
+    if (row.state === "detecting") levels[row.ch] = true;
+  }
+  return levels;
+}
+
 /** RP2350 からの生存確認 heartbeat を記録 */
 export async function recordToyoshimaHeartbeatV1(input: {
   building: ToyoshimaBuildingIdV1;
@@ -722,6 +735,20 @@ export async function recordToyoshimaHeartbeatV1(input: {
     doLimitCuts: input.doLimitCuts,
     disconnectSec: input.disconnectSec,
   });
+  try {
+    observeChatterProtectSampleV1({
+      siteId: input.siteId || HOME_JP_TOYOSHIMA_SITE_ID_V1,
+      uptimeSec: input.uptimeSec,
+      resetReason: input.resetReason,
+      inputStates: input.inputStates,
+      levels: toyoshimaChatterDiLevelsV1(),
+    });
+  } catch (err) {
+    console.error(
+      "[chatter-protect] toyoshima",
+      err instanceof Error ? err.message : err
+    );
+  }
   /* 社内の動作履歴だけ。顧客の画面には出さない。 */
   if (watch.lanFlap.record) {
     appendTimeline({
