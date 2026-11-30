@@ -13,10 +13,11 @@
 // 振込先の枠を白地と紺で残す。v2613。
 // 社内の顧客ログイン再発行は v2615。
 // 一覧をモーダルへ畳んだのは v2616。
+// 画面の死活は11分未満を正常にする。v2631。
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2624-chatter-release";
+const SW_VERSION = "tisly-pwa-v2631-heartbeat-11m";
 /* tisly-pwa-v2623-ota-single-site */
 /* tisly-pwa-v2622-shelly-every-site */
 /* tisly-pwa-v2620-chatter-protect */

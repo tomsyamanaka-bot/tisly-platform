@@ -3,6 +3,11 @@
  * 文言と丸の色を同じ状態にする。
  */
 
+import {
+  HEARTBEAT_UI_LOST_LABEL,
+  HEARTBEAT_UI_OK_LABEL,
+} from "./heartbeat-ui-online-v1.js";
+
 /**
  * online は緑、offline は赤、
  * 未確認と注意は黄。
@@ -21,7 +26,7 @@ export function staffOnlinePillModelV1(input) {
   if (tone === "online") {
     return {
       tone: "online",
-      text: "🟢 オンライン",
+      text: HEARTBEAT_UI_OK_LABEL,
       className: "is-online",
     };
   }
@@ -34,7 +39,7 @@ export function staffOnlinePillModelV1(input) {
   }
   return {
     tone: "offline",
-    text: "🔴 オフライン",
+    text: HEARTBEAT_UI_LOST_LABEL,
     className: "is-offline",
   };
 }

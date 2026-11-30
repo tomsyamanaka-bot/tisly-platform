@@ -268,7 +268,9 @@ describe("toyoshima-security-v1", () => {
     setToyoshimaHeartbeatAtForTestV1("detached", stale);
     await runToyoshimaHeartbeatWatchdogV1();
     const dash2 = buildToyoshimaSecurityDashboardV1();
-    assert.match(dash2.commHealth.onlineSummary, /オフライン/);
+    /* 5分30秒で途絶は記録する。画面の赤は11分未満では出さない */
+    assert.equal(dash2.commHealth.uiOnline, true);
+    assert.match(dash2.commHealth.onlineSummary, /オンライン/);
     assert.ok(dash2.timeline.some((t) => t.kind === "comm_loss"));
   });
 
@@ -314,12 +316,7 @@ describe("toyoshima-security-v1", () => {
 
   it("stale offline recovers to ONLINE after both-building heartbeat", async () => {
     resetToyoshimaSecurityStateForTestV1();
-    const {
-      TOYOSHIMA_HEARTBEAT_OFFLINE_MS_V1,
-    } = await import("../src/home/home-toyoshima-security-v1.js");
-    const stale = new Date(
-      Date.now() - TOYOSHIMA_HEARTBEAT_OFFLINE_MS_V1 - 5_000
-    ).toISOString();
+    const stale = new Date(Date.now() - 665 * 1000).toISOString();
     setToyoshimaHeartbeatAtForTestV1("main", stale);
     setToyoshimaHeartbeatAtForTestV1("detached", stale);
     const offline = buildToyoshimaSecurityDashboardV1();
@@ -383,7 +380,7 @@ describe("toyoshima-security-v1", () => {
     );
   });
 
-  it("status SSOT uses lastHeartbeatAt only and 5min UI window", async () => {
+  it("status SSOT uses lastHeartbeatAt only and 11min UI window", async () => {
     const { buildToyoshimaStatusSsotV1 } = await import(
       "../src/home/home-toyoshima-security-v1.js"
     );
@@ -404,7 +401,14 @@ describe("toyoshima-security-v1", () => {
     assert.match(online.operatorOnline, /正常稼働中（オンライン）/);
     assert.ok(online.lastHeartbeatAt);
 
-    const stale = new Date(Date.now() - 5 * 60 * 1000 - 1000).toISOString();
+    const gap = new Date(Date.now() - 599 * 1000).toISOString();
+    setToyoshimaHeartbeatAtForTestV1("main", gap);
+    setToyoshimaHeartbeatAtForTestV1("detached", gap);
+    const still = buildToyoshimaStatusSsotV1();
+    assert.equal(still.uiOnline, true);
+    assert.equal(still.isHardwareOnline, true);
+
+    const stale = new Date(Date.now() - 665 * 1000).toISOString();
     setToyoshimaHeartbeatAtForTestV1("main", stale);
     setToyoshimaHeartbeatAtForTestV1("detached", stale);
     const uiOff = buildToyoshimaStatusSsotV1();

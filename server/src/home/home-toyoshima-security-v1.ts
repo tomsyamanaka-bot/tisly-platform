@@ -22,6 +22,7 @@ import {
   buildHeartbeatCommLossPushBodyV1,
   buildHeartbeatCommLossPushTitleV1,
   isHeartbeatOnlineV1,
+  isHeartbeatUiOnlineV1,
 } from "./home-heartbeat-standard-v1.js";
 import { applyDeviceHealthV1 } from "./home-device-health-apply-v1.js";
 import { observeChatterProtectSampleV1 } from "./home-chatter-protect-v1.js";
@@ -33,6 +34,7 @@ import {
 } from "./home-ops-safety-v1.js";
 import {
   unitAllowsLiveWatchV1,
+  unitFeedsSiteSignalV1,
   unitPresenceV1,
 } from "./site-lifecycle-v1.js";
 import { getTislyOtaVersionV1 } from "../firmware/tisly-rp2350-ota-v1.js";
@@ -124,7 +126,7 @@ export const TOYOSHIMA_HEARTBEAT_INTERVAL_SEC_V1 =
 export const TOYOSHIMA_HEARTBEAT_OFFLINE_MS_V1 =
   TISLY_HEARTBEAT_OFFLINE_MS_V1;
 
-/** PWA 表示のオンライン判定（ms）— 直近 5 分 */
+/** PWA 表示のオンライン判定（ms）— 11分未満 */
 export const TOYOSHIMA_HEARTBEAT_UI_ONLINE_MS_V1 =
   TISLY_HEARTBEAT_UI_ONLINE_MS_V1;
 
@@ -2571,8 +2573,42 @@ function buildToyoshimaAlarmStateV1(): ToyoshimaAlarmStateV1 {
   };
 }
 
-function buildToyoshimaCommHealthV1(): ToyoshimaCommHealthV1 {
-  const now = Date.now();
+/**
+ * サマリーが見る母屋とはなれの、いちばん新しい心拍。
+ * 未設置の子機は含めず、詳細画面と同じ時刻にする。
+ */
+function toyoshimaUiHeartbeatAtV1(): string | null {
+  let slots: Array<{ at: string | null }> = [];
+  try {
+    slots = listToyoshimaHeartbeatAtsV1();
+  } catch {
+    return null;
+  }
+  const ids = ["main", "detached"] as const;
+  let latest: string | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < ids.length; i += 1) {
+    const id = ids[i];
+    const presence = unitPresenceV1(
+      HOME_JP_TOYOSHIMA_SITE_ID_V1,
+      id
+    );
+    if (!unitFeedsSiteSignalV1({ id, presence })) continue;
+    const at = slots[i]?.at ?? null;
+    if (!at) continue;
+    const ms = Date.parse(at);
+    if (!Number.isFinite(ms)) continue;
+    if (ms >= latestMs) {
+      latest = at;
+      latestMs = ms;
+    }
+  }
+  return latest;
+}
+
+function buildToyoshimaCommHealthV1(
+  now: number = Date.now()
+): ToyoshimaCommHealthV1 {
   const devices: ToyoshimaDeviceHealthV1[] = (
     ["main", "detached"] as ToyoshimaBuildingIdV1[]
   ).map((building) => {
@@ -2644,15 +2680,17 @@ function buildToyoshimaCommHealthV1(): ToyoshimaCommHealthV1 {
     onlineSummary = "⚠️ 盤内高温警告";
   }
 
-  const lastHeartbeatAt = latestHb?.lastHeartbeatAt ?? null;
-  /* 表示は 5 分以内の HB のみ。lastComm は使わない */
-  const uiOnline = isHeartbeatOnlineV1(
-    lastHeartbeatAt,
-    now,
-    TOYOSHIMA_HEARTBEAT_UI_ONLINE_MS_V1
-  );
+  const lastHeartbeatAt =
+    toyoshimaUiHeartbeatAtV1() ??
+    latestHb?.lastHeartbeatAt ??
+    null;
+  /* 表示は11分未満の心拍だけ。lastComm は使わない */
+  const uiOnline = isHeartbeatUiOnlineV1(lastHeartbeatAt, now);
   if (!uiOnline) {
     onlineSummary = "🔴 オフライン（通信途絶）";
+  } else if (!onlineSummary.startsWith("⚠️") && !onlineSummary.startsWith("🟢")) {
+    /* 5分30秒の装置フラグが赤でも、11分未満は正常文言 */
+    onlineSummary = "🟢 正常稼働中（オンライン）";
   }
   const customerOnline = uiOnline
     ? "🟢 正常稼働中（オンライン）"
@@ -2695,8 +2733,7 @@ function buildToyoshimaCommHealthV1(): ToyoshimaCommHealthV1 {
 export function buildToyoshimaStatusSsotV1(
   nowMs: number = Date.now()
 ): ToyoshimaStatusSsotV1 {
-  void nowMs;
-  const health = buildToyoshimaCommHealthV1();
+  const health = buildToyoshimaCommHealthV1(nowMs);
   return {
     ssot: "toyoshima-commHealth",
     lastHeartbeatAt: health.lastHeartbeatAt,

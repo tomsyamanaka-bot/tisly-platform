@@ -36,7 +36,6 @@ export function formatCustomerHeartbeatLabelV1(iso) {
 }
 
 const KEEPRISING_SITE_ID = "SEC-JP-KEEPRISING-001";
-const KEEPRISING_ONLINE_MS = 10 * 60 * 1000;
 const KEEPRISING_TEMP_FALLBACK_C = 24.5;
 
 function isKeepRisingStatus(status) {
@@ -61,26 +60,17 @@ function tempLabel(status) {
   return `${n.toFixed(1)}℃`;
 }
 
+/**
+ * ヘッダーは最終心拍の11分判定を先に見る。
+ * 古いオンラインフラグだけでは、赤や緑にしない。
+ */
 function onlineOf(status) {
-  if (status?.isHardwareOnline === true || status?.online === true) return true;
-  if (status?.isHardwareOnline === false || status?.online === false) {
-    return false;
+  const iso = status?.lastHeartbeatAt || status?.lastCommAt;
+  if (iso) return isHardwareOnline(iso);
+  if (status?.isHardwareOnline === true || status?.online === true) {
+    return true;
   }
-  return isHardwareOnline(status?.lastHeartbeatAt);
-}
-
-function heartbeatWithin(status, windowMs) {
-  const raw = status?.lastHeartbeatAt || status?.lastCommAt;
-  const at = Date.parse(String(raw || ""));
-  if (!raw || Number.isNaN(at)) return false;
-  const age = Date.now() - at;
-  return age >= -60_000 && age <= windowMs;
-}
-
-/** Keep Rising は実機フラグか、直近10分のハートビートでオンライン */
-function keepRisingOnline(status) {
-  if (status?.isHardwareOnline === true || status?.online === true) return true;
-  return heartbeatWithin(status, KEEPRISING_ONLINE_MS);
+  return false;
 }
 
 function paintKeepRisingHeaderOnline(online, status) {
@@ -94,7 +84,7 @@ function paintKeepRisingHeaderOnline(online, status) {
 
 export function paintCustomerAssureCardV1(status) {
   const keepRising = isKeepRisingStatus(status);
-  const online = keepRising ? keepRisingOnline(status) : onlineOf(status);
+  const online = onlineOf(status);
   if (keepRising) paintKeepRisingHeaderOnline(online, status);
   const onlineEl = document.getElementById("sf-assure-online");
   if (onlineEl) {

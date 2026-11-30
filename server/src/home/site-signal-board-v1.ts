@@ -22,6 +22,10 @@ import {
   type TislyOtaSiteKeyV1,
 } from "../firmware/tisly-rp2350-ota-v1.js";
 import {
+  TISLY_HEARTBEAT_UI_LOST_LABEL_V1,
+  TISLY_HEARTBEAT_UI_OK_LABEL_V1,
+} from "./home-heartbeat-standard-v1.js";
+import {
   siteLifecycleOfV1,
   unitFeedsSiteSignalV1,
   unitPresenceV1,
@@ -100,15 +104,6 @@ function tempText(tempC: number): string {
   return `${tempC.toFixed(1)}℃`;
 }
 
-function ageText(ageMs: number): string {
-  const min = Math.max(1, Math.round(ageMs / 60_000));
-  if (min < 60) return `${min}分`;
-  const hours = Math.floor(min / 60);
-  const rest = min % 60;
-  if (rest === 0) return `${hours}時間`;
-  return `${hours}時間${rest}分`;
-}
-
 /** 異常、注意、正常の順で短い文言を決める。 */
 export function classifySiteSignalV1(facts: SiteSignalFactsV1): {
   healthLevel: SiteHealthLevelV1;
@@ -124,13 +119,15 @@ export function classifySiteSignalV1(facts: SiteSignalFactsV1): {
   const lost = facts.offline && !facts.maintenance;
   if (lost || hot || facts.wdtFrequent || facts.sensorFlood) {
     if (lost) {
-      const span =
+      /* 経過がある途絶は、上部バッジと同じ異常文言。
+         未受信は、一度も心拍が無いときだけ残す。 */
+      const statusLabel =
         facts.offlineAgeMs == null
-          ? "未受信"
-          : ageText(facts.offlineAgeMs);
+          ? "🔴 オフライン 未受信"
+          : TISLY_HEARTBEAT_UI_LOST_LABEL_V1;
       return {
         healthLevel: "critical",
-        statusLabel: `🔴 オフライン ${span}`,
+        statusLabel,
       };
     }
     if (hot && temp != null) {
@@ -169,7 +166,10 @@ export function classifySiteSignalV1(facts: SiteSignalFactsV1): {
       statusLabel: "🟡 OTA更新待機",
     };
   }
-  return { healthLevel: "ok", statusLabel: "オンライン" };
+  return {
+    healthLevel: "ok",
+    statusLabel: TISLY_HEARTBEAT_UI_OK_LABEL_V1,
+  };
 }
 
 function lifeBucket(status: string | undefined): number {

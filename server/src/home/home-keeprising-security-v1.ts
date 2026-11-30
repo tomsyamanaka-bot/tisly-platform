@@ -11,6 +11,7 @@ import {
   buildHeartbeatCommLossPushBodyV1,
   buildHeartbeatCommLossPushTitleV1,
   isHeartbeatOnlineV1,
+  isHeartbeatUiOnlineV1,
 } from "./home-heartbeat-standard-v1.js";
 import { sendWebPush } from "../notification/channels/web-push.js";
 import { decideStaffNotifyV1 } from "../notification/staff-notify-policy-v1.js";
@@ -689,11 +690,8 @@ export function buildKeepRisingStatusV1(nowMs: number = Date.now()) {
   const delivered = deliverKeepRisingDeviceSettingsV1(new Date(nowMs));
   const astro = keepRisingAstroWindowV1(settings, new Date(nowMs));
   const lastHeartbeatAt = keepRisingHeartbeatAtV1();
-  const online = isHeartbeatOnlineV1(
-    lastHeartbeatAt,
-    nowMs,
-    KEEPRISING_HEARTBEAT_OFFLINE_MS_V1
-  );
+  /* 画面は11分未満を正常。通知と再起動は別秒数 */
+  const online = isHeartbeatUiOnlineV1(lastHeartbeatAt, nowMs);
   const firmwareVersion = newerFirmwareV1(
     String(runtime.firmwareVersion || "").trim(),
     readTislyOtaReportedFirmwareV1("keeprising", KEEPRISING_DEVICE_ID_V1)

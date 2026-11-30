@@ -5,6 +5,10 @@
  */
 
 import { tislyCustomerUpdateStatusLabel } from "../../tisly-release-version-v1.js";
+import {
+  HEARTBEAT_UI_ONLINE_MS,
+  isHeartbeatUiOnline,
+} from "./heartbeat-ui-online-v1.js";
 import { paintStaffOnlinePill } from "./staff-online-pill-v1.js";
 
 export const TOYOSHIMA_STATUS_PATH =
@@ -19,8 +23,8 @@ export const TOYOSHIMA_STATUS_CHANNEL =
 export const TOYOSHIMA_RULES_CHANNEL =
   "tisly-toyoshima-rules-v1";
 
-/** 直近 5 分以内の HB のみオンライン */
-export const HB_UI_ONLINE_MS = 5 * 60 * 1000;
+/** 画面の死活は、最終心拍から11分未満だけを正常にする */
+export const HB_UI_ONLINE_MS = HEARTBEAT_UI_ONLINE_MS;
 
 export const NO_STORE_FETCH = {
   cache: "no-store",
@@ -48,10 +52,7 @@ export function bustCacheUrl(path, extra = {}) {
 }
 
 export function isToyoshimaHeartbeatOnline(iso, now = Date.now()) {
-  if (!iso) return false;
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return false;
-  return now - at < HB_UI_ONLINE_MS;
+  return isHeartbeatUiOnline(iso, now);
 }
 
 /**
@@ -268,7 +269,7 @@ export function subscribeToyoshimaStatus(onStatus) {
 
 function normalizeStatus(data) {
   const lastHeartbeatAt = data.lastHeartbeatAt || null;
-  /* 表示はクライアント側 5 分判定を優先 */
+  /* 上部バッジは、最終心拍の11分判定だけを使う */
   const hardwareOnline = isHardwareOnline(lastHeartbeatAt);
   return {
     ok: true,

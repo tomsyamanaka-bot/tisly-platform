@@ -4,12 +4,16 @@ import {
   TISLY_HEARTBEAT_INTERVAL_SEC_V1,
   TISLY_HEARTBEAT_OFFLINE_MS_V1,
   TISLY_HEARTBEAT_UI_ONLINE_MS_V1,
+  TISLY_HEARTBEAT_UI_LOST_LABEL_V1,
+  TISLY_HEARTBEAT_UI_OK_LABEL_V1,
   TISLY_SHELLY_AUTO_REBOOT_MS_V1,
   TISLY_SHELLY_AUTO_REBOOT_MAX_RETRIES_V1,
   TISLY_SHELLY_AUTO_REBOOT_LOCK_MS_V1,
   buildHeartbeatCommLossPushBodyV1,
   buildHeartbeatCommLossPushTitleV1,
+  heartbeatUiStatusLabelV1,
   isHeartbeatOnlineV1,
+  isHeartbeatUiOnlineV1,
 } from "../src/home/home-heartbeat-standard-v1.js";
 import {
   TOYOSHIMA_HEARTBEAT_INTERVAL_SEC_V1,
@@ -30,7 +34,7 @@ describe("home-heartbeat-standard-v1", () => {
   it("uses 300s interval and 5m30s offline window", () => {
     assert.equal(TISLY_HEARTBEAT_INTERVAL_SEC_V1, 300);
     assert.equal(TISLY_HEARTBEAT_OFFLINE_MS_V1, 330_000);
-    assert.equal(TISLY_HEARTBEAT_UI_ONLINE_MS_V1, 300_000);
+    assert.equal(TISLY_HEARTBEAT_UI_ONLINE_MS_V1, 660_000);
     assert.equal(TISLY_SHELLY_AUTO_REBOOT_MS_V1, 630_000);
     assert.equal(TISLY_SHELLY_AUTO_REBOOT_MAX_RETRIES_V1, 2);
     assert.equal(TISLY_SHELLY_AUTO_REBOOT_LOCK_MS_V1, 1_800_000);
@@ -47,6 +51,24 @@ describe("home-heartbeat-standard-v1", () => {
     assert.equal(
       TOYOSHIMA_SHELLY_AUTO_REBOOT_MS_V1,
       TISLY_SHELLY_AUTO_REBOOT_MS_V1
+    );
+  });
+
+  it("keeps the screen online until eleven minutes", () => {
+    const now = Date.parse("2026-11-30T10:30:07.000Z");
+    const at = (sec: number) => new Date(now - sec * 1000).toISOString();
+    assert.equal(isHeartbeatUiOnlineV1(at(305), now), true);
+    assert.equal(isHeartbeatUiOnlineV1(at(599), now), true);
+    assert.equal(isHeartbeatUiOnlineV1(at(659), now), true);
+    assert.equal(isHeartbeatUiOnlineV1(at(660), now), false);
+    assert.equal(isHeartbeatUiOnlineV1(at(665), now), false);
+    assert.equal(
+      heartbeatUiStatusLabelV1(true),
+      TISLY_HEARTBEAT_UI_OK_LABEL_V1
+    );
+    assert.equal(
+      heartbeatUiStatusLabelV1(false),
+      TISLY_HEARTBEAT_UI_LOST_LABEL_V1
     );
   });
 

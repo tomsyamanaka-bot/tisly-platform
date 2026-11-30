@@ -413,8 +413,11 @@ describe("security-floor-v1", () => {
       path.resolve("src/security-floor/security-floor-soc-v1.ts"),
       "utf8"
     );
-    assert.match(socTs, /DEVICE_ONLINE_WINDOW_MS\s*=\s*TISLY_HEARTBEAT_OFFLINE_MS_V1/);
-    assert.match(socTs, /TISLY_HEARTBEAT_OFFLINE_MS_V1/);
+    assert.match(socTs, /isHeartbeatUiOnlineV1/);
+    assert.doesNotMatch(
+      socTs,
+      /DEVICE_ONLINE_WINDOW_MS\s*=\s*TISLY_HEARTBEAT_OFFLINE_MS_V1/
+    );
     assert.doesNotMatch(html, /sf-live-feed|sf-cam-thumbs|sf-cam-expand|ライブカメラ/);
     assert.doesNotMatch(html, /勝手口カメラ 01/);
     assert.doesNotMatch(html, /sf-push-reregister/);
@@ -1100,8 +1103,17 @@ describe("security-floor-v1", () => {
       ),
       "utf8"
     );
-    assert.match(pillJs, /🟢 オンライン/);
-    assert.match(pillJs, /🔴 オフライン/);
+    const labelJs = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/heartbeat-ui-online-v1.js"
+      ),
+      "utf8"
+    );
+    assert.match(labelJs, /🟢 オンライン（正常）/);
+    assert.match(labelJs, /🔴 オフライン（異常）/);
+    assert.match(pillJs, /HEARTBEAT_UI_OK_LABEL/);
+    assert.match(pillJs, /HEARTBEAT_UI_LOST_LABEL/);
     assert.match(pillJs, /🟡 未確認/);
     assert.match(itabashiHookJs, /forceSync/);
     assert.match(itabashiHookJs, /cv-board-temp-val/);

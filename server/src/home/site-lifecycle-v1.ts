@@ -6,7 +6,7 @@
 
 import fs from "fs";
 import path from "path";
-import { TISLY_HEARTBEAT_UI_ONLINE_MS_V1 } from "./home-heartbeat-standard-v1.js";
+import { isHeartbeatUiOnlineV1 } from "./home-heartbeat-standard-v1.js";
 
 export type SiteLifecycleStatusV1 =
   | "active"
@@ -388,8 +388,8 @@ export function unitAllowsLiveWatchV1(
 }
 
 /**
- * 詳細画面と同じく、設置済みの最新心拍で物件を判定する。
- * 一度でも受信があれば経過を返し、未受信は一度も無いときだけ。
+ * 詳細画面と同じ最新心拍で、物件の死活を決める。
+ * 11分未満は正常。未受信は一度も無いときだけ。
  */
 export function watchedHeartbeatSlotsV1(
   slots: Array<{
@@ -423,7 +423,7 @@ export function watchedHeartbeatSlotsV1(
     return { offline: true, ageMs: null, latest: null };
   }
   const age = Math.max(0, nowMs - latestMs);
-  if (age >= TISLY_HEARTBEAT_UI_ONLINE_MS_V1) {
+  if (!isHeartbeatUiOnlineV1(latest, nowMs)) {
     return { offline: true, ageMs: age, latest };
   }
   return { offline: false, ageMs: null, latest };

@@ -20,17 +20,9 @@ import {
 import { getHeartbeatDebugSnapshot } from "../remote-test/remote-test-state.js";
 import { getToyoshimaSocHeartbeatSnapshotV1 } from "../home/home-toyoshima-security-v1.js";
 import { buildItabashiStatusSsotV1 } from "../home/home-itabashi-comm-v1.js";
-import {
-  TISLY_HEARTBEAT_OFFLINE_MS_V1,
-  TISLY_HEARTBEAT_UI_ONLINE_MS_V1,
-  isHeartbeatOnlineV1,
-} from "../home/home-heartbeat-standard-v1.js";
+import { isHeartbeatUiOnlineV1 } from "../home/home-heartbeat-standard-v1.js";
 import { buildKeepRisingStatusV1 } from "../home/home-keeprising-security-v1.js";
 import { buildRyugasakiStatusV1 } from "../home/home-ryugasaki-security-v1.js";
-
-/** 最終 heartbeat から標準猶予内ならオンライン
- * （RP2350 は 5 分周期送信 · 途絶 5分30秒） */
-const DEVICE_ONLINE_WINDOW_MS = TISLY_HEARTBEAT_OFFLINE_MS_V1;
 
 export type SecurityAlarmStatusV1 =
   | "open"
@@ -327,21 +319,11 @@ export function buildSecuritySocOverlayV1(
       ? buildKeepRisingStatusV1()
       : buildRyugasakiStatusV1();
     lastHeartbeatAt = row.lastHeartbeatAt;
-    deviceOnline = isHeartbeatOnlineV1(
-      lastHeartbeatAt,
-      Date.now(),
-      TISLY_HEARTBEAT_UI_ONLINE_MS_V1
-    );
+    deviceOnline = isHeartbeatUiOnlineV1(lastHeartbeatAt);
   } else {
     const hb = getHeartbeatDebugSnapshot();
     lastHeartbeatAt = hb.lastHeartbeatAt || null;
-    const hbAgeMs = lastHeartbeatAt
-      ? Date.now() - Date.parse(lastHeartbeatAt)
-      : Number.POSITIVE_INFINITY;
-    deviceOnline =
-      Number.isFinite(hbAgeMs) &&
-      hbAgeMs >= 0 &&
-      hbAgeMs < DEVICE_ONLINE_WINDOW_MS;
+    deviceOnline = isHeartbeatUiOnlineV1(lastHeartbeatAt);
   }
   return {
     layers,

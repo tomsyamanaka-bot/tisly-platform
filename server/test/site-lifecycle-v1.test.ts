@@ -45,7 +45,7 @@ describe("site lifecycle", () => {
       firmwareMismatch: false,
     });
     assert.equal(row.healthLevel, "ok");
-    assert.equal(row.statusLabel, "オンライン");
+    assert.equal(row.statusLabel, "🟢 オンライン（正常）");
     assert.equal(unitAllowsLiveWatchV1("HOME-JP-TOYOSHIMA", "detached"), false);
     assert.equal(unitAllowsLiveWatchV1("HOME-JP-TOYOSHIMA", "main"), true);
   });

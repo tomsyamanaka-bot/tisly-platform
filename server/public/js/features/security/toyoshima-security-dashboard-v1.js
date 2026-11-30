@@ -277,21 +277,9 @@ function formatJstConfirmTime(iso) {
   }
 }
 
-/** 5分以内は即時オンライン */
-const HB_FRESH_MS = 5 * 60 * 1000;
-/** 標準途絶（5分30秒） */
-const HB_OFFLINE_MS = 5 * 60 * 1000 + 30 * 1000;
-
-function heartbeatAgeMs(iso, now = Date.now()) {
-  if (!iso) return Number.POSITIVE_INFINITY;
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return Number.POSITIVE_INFINITY;
-  return now - at;
-}
-
 /**
- * lastHeartbeat からオンラインを再判定
- * lastCommAt や onlineSummary キャッシュは使わない
+ * 通信カードも上部バッジと同じ11分判定を使う。
+ * 別の5分しきい値では、赤のオフラインにしない。
  */
 function isHeartbeatOnlineNow(iso, now = Date.now()) {
   return isHardwareOnline(iso, now);
@@ -304,9 +292,7 @@ function isHeartbeatOnlineNow(iso, now = Date.now()) {
 function buildCommHealthView(dash) {
   const health = dash?.commHealth || {};
   const heartbeatIso = health.lastHeartbeatAt || null;
-  const online =
-    heartbeatAgeMs(heartbeatIso) < HB_FRESH_MS &&
-    isHeartbeatOnlineNow(heartbeatIso);
+  const online = isHeartbeatOnlineNow(heartbeatIso);
   const offline = !online;
   const latencyMs =
     typeof clientLatencyMs === "number" && Number.isFinite(clientLatencyMs)
@@ -3439,6 +3425,13 @@ function bindToyoshimaControls() {
             forceHealthSync: true,
           });
           applyToyoshimaHardwareStatus(status);
+          /* 全物件サマリーもキャッシュを使わず、
+             時刻付きで取り直して上部と同時に塗る。 */
+          try {
+            await window.TislySiteSignalBoardV1?.reload?.();
+          } catch {
+            /* サマリー失敗でも、上部の更新は残す */
+          }
           showToast("最新の接続状態を取得しました");
         } finally {
           actionBtn.classList.remove("is-spinning");

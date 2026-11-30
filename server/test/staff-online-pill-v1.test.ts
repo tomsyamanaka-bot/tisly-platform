@@ -13,14 +13,14 @@ describe("staff online pill colors", () => {
       online: true,
       confirmed: true,
     });
-    assert.equal(online.text, "🟢 オンライン");
+    assert.equal(online.text, "🟢 オンライン（正常）");
     assert.equal(online.className, "is-online");
 
     const offline = staffOnlinePillModelV1({
       online: false,
       confirmed: true,
     });
-    assert.equal(offline.text, "🔴 オフライン");
+    assert.equal(offline.text, "🔴 オフライン（異常）");
     assert.equal(offline.className, "is-offline");
 
     const unknown = staffOnlinePillModelV1({

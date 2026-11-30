@@ -180,11 +180,35 @@
     return data;
   }
 
+  function freshUrl(path) {
+    const stamp = String(Date.now());
+    const sep = path.includes("?") ? "&" : "?";
+    return `${path}${sep}t=${stamp}&_fresh=${stamp}`;
+  }
+
+  let ticket = 0;
+
   async function reload() {
+    const mine = ++ticket;
+    /* サマリーはキャッシュを使わず、時刻付きで取る。
+       上部の死活と同時に、最新の心拍へ塗り直す。 */
     const [summaryRes, lifeRes] = await Promise.all([
-      fetch(API, { cache: "no-store" }),
-      fetch(LIFE, { cache: "no-store" }),
+      fetch(freshUrl(API), {
+        cache: "no-store",
+        headers: {
+          "Cache-Control": "no-store",
+          Pragma: "no-cache",
+        },
+      }),
+      fetch(freshUrl(LIFE), {
+        cache: "no-store",
+        headers: {
+          "Cache-Control": "no-store",
+          Pragma: "no-cache",
+        },
+      }),
     ]);
+    if (mine !== ticket) return;
     const data = await summaryRes.json();
     const life = await lifeRes.json();
     if (!data || !data.ok) throw new Error("summary failed");
@@ -341,6 +365,11 @@
     const head = $("sf-signal-head");
     if (head) head.textContent = "🚦 全物件 稼働サマリー（取得待ち）";
   });
+  /* 開いているあいだ15秒ごとに取り、古いオフライン表示を残さない */
+  setInterval(() => {
+    if (document.hidden) return;
+    reload().catch(() => {});
+  }, 15000);
   window.TislySiteSignalBoardV1 = {
     reload,
     syncSelect,

@@ -92,9 +92,14 @@ describe("home-itabashi-comm-v1", () => {
     assert.match(toms.customerBoardTempLabel, /軽微な注意/);
   });
 
-  it("stale heartbeat over 5 minutes is offline", () => {
+  it("stale heartbeat over 11 minutes is offline", () => {
     recordItabashiHeartbeatV1({ boardTemp: 36.2 });
-    const stale = new Date(Date.now() - 5 * 60 * 1000 - 1000).toISOString();
+    const gap = new Date(Date.now() - 599 * 1000).toISOString();
+    setItabashiHeartbeatAtForTestV1(gap, 36.2);
+    const still = buildItabashiStatusSsotV1();
+    assert.equal(still.uiOnline, true);
+    assert.equal(still.isHardwareOnline, true);
+    const stale = new Date(Date.now() - 665 * 1000).toISOString();
     setItabashiHeartbeatAtForTestV1(stale, 36.2);
     const ssot = buildItabashiStatusSsotV1();
     assert.equal(ssot.uiOnline, false);

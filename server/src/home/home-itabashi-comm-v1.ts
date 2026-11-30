@@ -7,10 +7,10 @@
 import { HOME_ITABASHI_LIVE_SITE_ID_V1 } from "./home-sites-v1.js";
 import {
   TISLY_HEARTBEAT_OFFLINE_MS_V1,
-  TISLY_HEARTBEAT_UI_ONLINE_MS_V1,
   buildHeartbeatCommLossPushBodyV1,
   buildHeartbeatCommLossPushTitleV1,
   isHeartbeatOnlineV1,
+  isHeartbeatUiOnlineV1,
 } from "./home-heartbeat-standard-v1.js";
 import { applyDeviceHealthV1 } from "./home-device-health-apply-v1.js";
 import { observeChatterProtectSampleV1 } from "./home-chatter-protect-v1.js";
@@ -308,10 +308,9 @@ export function buildItabashiStatusSsotV1(
   const store = loadStore();
   const lastHeartbeatAt = store.main.lastHeartbeatAt;
   const boardTempC = store.main.boardTempC;
-  const uiOnline = isHeartbeatOnlineV1(
+  const uiOnline = isHeartbeatUiOnlineV1(
     lastHeartbeatAt,
-    nowMs,
-    TISLY_HEARTBEAT_UI_ONLINE_MS_V1
+    nowMs
   );
   const onlineLabel = uiOnline
     ? "🟢 正常稼働中（オンライン）"

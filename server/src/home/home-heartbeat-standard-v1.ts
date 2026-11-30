@@ -17,13 +17,22 @@ export const TISLY_HEARTBEAT_OFFLINE_MS_V1 = 5 * 60 * 1000 + 30 * 1000;
 export const TISLY_HEARTBEAT_OFFLINE_LABEL_V1 = "5分30秒";
 
 /**
- * PWA 表示のオンライン判定（ms）
- * 直近 5 分以内の HB のみ 🟢
+ * 画面に出す死活は、最終心拍から11分未満だけを正常とする。
+ * 5分周期の1回ぶんの隙間では、赤のオフラインにしない。
+ * 11分（660秒）以上のときだけ、異常のオフラインにする。
  */
-export const TISLY_HEARTBEAT_UI_ONLINE_MS_V1 = 5 * 60 * 1000;
+export const TISLY_HEARTBEAT_UI_ONLINE_MS_V1 = 11 * 60 * 1000;
 
 /** UI 表示用ラベル */
-export const TISLY_HEARTBEAT_UI_ONLINE_LABEL_V1 = "5分";
+export const TISLY_HEARTBEAT_UI_ONLINE_LABEL_V1 = "11分";
+
+/** 上部バッジと全物件サマリーで揃える正常文言 */
+export const TISLY_HEARTBEAT_UI_OK_LABEL_V1 =
+  "🟢 オンライン（正常）";
+
+/** 上部バッジと全物件サマリーで揃える異常文言 */
+export const TISLY_HEARTBEAT_UI_LOST_LABEL_V1 =
+  "🔴 オフライン（異常）";
 
 /**
  * Shelly 自動コールドリブートしきい値（ms）
@@ -80,4 +89,26 @@ export function isHeartbeatOnlineV1(
   const at = Date.parse(lastHeartbeatAt);
   if (Number.isNaN(at)) return false;
   return nowMs - at < offlineMs;
+}
+
+/**
+ * 画面専用の死活。上部バッジもサマリーもこれだけを使う。
+ * 途絶の通知と Shelly 再起動は、別の秒数のままにする。
+ */
+export function isHeartbeatUiOnlineV1(
+  lastHeartbeatAt: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return isHeartbeatOnlineV1(
+    lastHeartbeatAt,
+    nowMs,
+    TISLY_HEARTBEAT_UI_ONLINE_MS_V1
+  );
+}
+
+/** オンラインか異常かで、画面の同じ文言を返す */
+export function heartbeatUiStatusLabelV1(online: boolean): string {
+  return online
+    ? TISLY_HEARTBEAT_UI_OK_LABEL_V1
+    : TISLY_HEARTBEAT_UI_LOST_LABEL_V1;
 }

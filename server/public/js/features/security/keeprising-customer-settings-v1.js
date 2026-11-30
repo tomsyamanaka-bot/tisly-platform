@@ -607,10 +607,15 @@ function bind(root) {
 }
 
 async function reload(root) {
-  const [settings, status] = await Promise.all([
+  const jobs = [
     readSettings().catch(() => null),
     readStatus().catch(() => null),
-  ]);
+  ];
+  /* 社内の全物件サマリーも、同じ更新で取り直す */
+  if (window.TislySiteSignalBoardV1?.reload) {
+    jobs.push(window.TislySiteSignalBoardV1.reload().catch(() => null));
+  }
+  const [settings, status] = await Promise.all(jobs);
   render(root, settings, status);
 }
 
