@@ -440,7 +440,21 @@ export function getHomeShellyFailsafeV1(
     .get(sid) as { config_json: string } | undefined;
   if (!row?.config_json) return defaultConfigV1(sid);
   try {
-    return parseConfigV1(sid, JSON.parse(row.config_json));
+    const cfg = parseConfigV1(sid, JSON.parse(row.config_json));
+    const device = cfg.shellyDeviceId || cfg.shellyCloudId;
+    /*
+     * 読み出し時にも漏れを空へ戻す。
+     * 板橋自宅の行と鍵は残す。
+     */
+    if (
+      sid !== SHELLY_ITABASHI_SITE_V1 &&
+      isItabashiShellyDeviceV1(device)
+    ) {
+      const clean = defaultConfigV1(sid);
+      persistV1(clean);
+      return clean;
+    }
+    return cfg;
   } catch {
     return defaultConfigV1(sid);
   }
@@ -466,6 +480,18 @@ export function updateHomeShellyFailsafeV1(
       : patch.shellyCloudId !== undefined
         ? String(patch.shellyCloudId).trim()
         : current.shellyDeviceId || current.shellyCloudId;
+  /*
+   * 板橋のデバイスIDは板橋の行だけ。
+   * 他物件へ来たら空のOFFに戻す。
+   */
+  if (
+    sid !== SHELLY_ITABASHI_SITE_V1 &&
+    isItabashiShellyDeviceV1(deviceId)
+  ) {
+    const clean = defaultConfigV1(sid);
+    persistV1(clean);
+    return clean;
+  }
   const next: HomeShellyFailsafeConfigV1 = {
     ...current,
     autoRebootEnabled: enabled,
@@ -707,8 +733,29 @@ async function postShellyCloudOffTimerV1(
     },
     body,
   };
+  let targetUrl = target.url;
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return {
+        ok: false,
+        dryRun: false,
+        message: "サーバURIの形式が正しくありません",
+      };
+    }
+    targetUrl = parsed.toString().replace(/\/$/, "");
+    if (!/\/device\/relay\/control$/i.test(parsed.pathname)) {
+      targetUrl = `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}/device/relay/control`;
+    }
+  } catch {
+    return {
+      ok: false,
+      dryRun: false,
+      message: "サーバURIの形式が正しくありません",
+    };
+  }
   if (cloudFetchForTest) {
-    const res = await cloudFetchForTest(target.url, init);
+    const res = await cloudFetchForTest(targetUrl, init);
     if (typeof res.bodyText === "string") {
       return explainShellyCloudRelayResponseV1(res.status, res.bodyText);
     }
@@ -730,13 +777,21 @@ async function postShellyCloudOffTimerV1(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(target.url, {
+    const res = await fetch(targetUrl, {
       ...init,
       signal: controller.signal,
     });
     const text = await res.text();
     return explainShellyCloudRelayResponseV1(res.status, text);
   } catch (err) {
+    const raw = err instanceof Error ? err.message : "";
+    if (/expected pattern|invalid url/i.test(raw)) {
+      return {
+        ok: false,
+        dryRun: false,
+        message: "サーバURIの形式が正しくありません",
+      };
+    }
     return {
       ok: false,
       dryRun: false,

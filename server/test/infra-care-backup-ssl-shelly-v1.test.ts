@@ -502,6 +502,10 @@ describe("infra-care backup ssl shelly", () => {
       "utf8"
     );
     assert.equal(html.match(/id="sf-shelly-link"/g)?.length, 1);
+    assert.equal(html.match(/id="sf-shelly-host"/g)?.length, 1);
+    const shellyAt = html.indexOf('id="sf-shelly-link"');
+    const shellAt = html.indexOf('class="sf-soc-shell"');
+    assert.ok(shellyAt > 0 && shellAt > shellyAt);
     assert.doesNotMatch(html, /電源フェイルセーフ設定/);
     assert.doesNotMatch(css, /#sf-shelly-link/);
     assert.match(operator, /link\.hidden = false/);
@@ -566,6 +570,22 @@ describe("infra-care backup ssl shelly", () => {
     assert.equal(keep.shellyEnabled, false);
     assert.equal(keep.shellyDeviceId, "");
     assert.equal(keep.shellyServerUri, "");
+    updateHomeShellyFailsafeV1("SEC-JP-RYUGASAKI-001", {
+      shellyEnabled: false,
+      shellyDeviceId: "dcda0ce31a38",
+      shellyServerUri: "https://shelly-287-eu.shelly.cloud",
+      shellyChannel: 0,
+      shellyAuthKey: "copied-key",
+    });
+    const leaked = getHomeShellyFailsafeV1("WASHMATE001");
+    assert.equal(leaked.shellyEnabled, false);
+    assert.equal(leaked.shellyDeviceId, "");
+    assert.equal(leaked.shellyServerUri, "");
+    assert.equal(leaked.shellyAuthKey, "");
+    const kept = getHomeShellyFailsafeV1("HOME-JP-ITABASHI-LIVE");
+    assert.equal(kept.shellyEnabled, true);
+    assert.equal(kept.shellyDeviceId, "dcda0ce31a38");
+    assert.equal(kept.shellyAuthKey, "itabashi-secret");
   });
 
   it("clears leaked Itabashi Shelly rows on other sites", async () => {

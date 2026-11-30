@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="128x128" href="/icons/icon-128.png?v=2508" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2508" />
   <title>TiSLY Security</title>
-  <link rel="stylesheet" href="/css/features/security/security-floor-v1.css?v=2614" />
+  <link rel="stylesheet" href="/css/features/security/security-floor-v1.css?v=2619" />
   <link rel="stylesheet" href="/css/features/security/tenant-setting-summary-v1.css?v=2573" />
   <link rel="stylesheet" href="/css/features/security/toyoshima-security-v1.css?v=2588" />
   <link rel="stylesheet" href="/css/features/security/keeprising-customer-settings-v1.css?v=2607" />
@@ -214,6 +214,76 @@
       <input type="checkbox" id="sf-staff-notify-critical" />
       <span>保守異常アラート（通信断・高温・再起動・連打）</span>
     </label>
+  </section>
+
+  <section class="sf-card sf-shelly-host" id="sf-shelly-host" aria-label="Shelly連携">
+    <details class="sf-pro-details" id="sf-shelly-link">
+      <summary>⚡ Shelly連携（選択中の物件）</summary>
+      <p class="sf-pro-hint" id="sf-shelly-link-guide">Shelly未連携</p>
+      <label class="sf-pro-switch-row" for="sf-shelly-link-enabled">
+        <span>Shelly連携</span>
+        <span class="sf-pro-switch">
+          <input type="checkbox" id="sf-shelly-link-enabled" />
+          <span id="sf-shelly-link-enabled-label">OFF</span>
+        </span>
+      </label>
+      <label class="sf-pro-field" for="sf-shelly-link-device">
+        <span>デバイスID</span>
+        <input
+          type="text"
+          id="sf-shelly-link-device"
+          class="sf-mini"
+          autocomplete="off"
+          placeholder="Shelly Cloud のデバイスID"
+        />
+      </label>
+      <label class="sf-pro-field" for="sf-shelly-link-server">
+        <span>サーバURI</span>
+        <input
+          type="text"
+          id="sf-shelly-link-server"
+          class="sf-mini"
+          autocomplete="off"
+          placeholder="https://shelly-xx-eu.shelly.cloud"
+        />
+      </label>
+      <label class="sf-pro-field" for="sf-shelly-link-channel">
+        <span>チャネル</span>
+        <input
+          type="number"
+          id="sf-shelly-link-channel"
+          class="sf-mini"
+          min="0"
+          max="3"
+          value=""
+          placeholder="0"
+        />
+      </label>
+      <label class="sf-pro-field" for="sf-shelly-link-auth">
+        <span>認証キー</span>
+        <input
+          type="password"
+          id="sf-shelly-link-auth"
+          class="sf-mini"
+          autocomplete="off"
+          placeholder="空欄なら保存済みを維持"
+        />
+        <span class="sf-pro-hint" id="sf-shelly-link-auth-mask"></span>
+      </label>
+      <div class="sf-pro-reboot-row">
+        <button type="button" class="sf-pro-action-btn" id="sf-shelly-link-save">
+          連携を保存
+        </button>
+        <button
+          type="button"
+          class="sf-shelly-reboot-btn"
+          id="sf-shelly-link-reboot"
+          disabled
+        >
+          ⚡ ShellyでPoE電源を5秒再起動
+        </button>
+      </div>
+    </details>
   </section>
 
   <div class="sf-soc-shell">
@@ -622,73 +692,6 @@
           </button>
         </section>
 
-        <details class="sf-pro-details" id="sf-shelly-link">
-          <summary>⚡ Shelly連携（選択中の物件）</summary>
-          <p class="sf-pro-hint" id="sf-shelly-link-guide">Shelly未連携</p>
-          <label class="sf-pro-switch-row" for="sf-shelly-link-enabled">
-            <span>Shelly連携</span>
-            <span class="sf-pro-switch">
-              <input type="checkbox" id="sf-shelly-link-enabled" />
-              <span id="sf-shelly-link-enabled-label">OFF</span>
-            </span>
-          </label>
-          <label class="sf-pro-field" for="sf-shelly-link-device">
-            <span>デバイスID</span>
-            <input
-              type="text"
-              id="sf-shelly-link-device"
-              class="sf-mini"
-              autocomplete="off"
-              placeholder="Shelly Cloud のデバイスID"
-            />
-          </label>
-          <label class="sf-pro-field" for="sf-shelly-link-server">
-            <span>サーバURI</span>
-            <input
-              type="text"
-              id="sf-shelly-link-server"
-              class="sf-mini"
-              autocomplete="off"
-              placeholder="https://shelly-xx-eu.shelly.cloud"
-            />
-          </label>
-          <label class="sf-pro-field" for="sf-shelly-link-channel">
-            <span>チャネル</span>
-            <input
-              type="number"
-              id="sf-shelly-link-channel"
-              class="sf-mini"
-              min="0"
-              max="3"
-              value="0"
-            />
-          </label>
-          <label class="sf-pro-field" for="sf-shelly-link-auth">
-            <span>認証キー</span>
-            <input
-              type="password"
-              id="sf-shelly-link-auth"
-              class="sf-mini"
-              autocomplete="off"
-              placeholder="空欄なら保存済みを維持"
-            />
-            <span class="sf-pro-hint" id="sf-shelly-link-auth-mask"></span>
-          </label>
-          <div class="sf-pro-reboot-row">
-            <button type="button" class="sf-pro-action-btn" id="sf-shelly-link-save">
-              連携を保存
-            </button>
-            <button
-              type="button"
-              class="sf-shelly-reboot-btn"
-              id="sf-shelly-link-reboot"
-              disabled
-            >
-              ⚡ ShellyでPoE電源を5秒再起動
-            </button>
-          </div>
-        </details>
-
         <details class="sf-pro-details" open>
           <summary>DI現場保守（導通チェック＆擬似発報）</summary>
           <p class="sf-pro-hint">
@@ -847,7 +850,7 @@
   <script type="module" src="/js/features/security/security-floor-manual-light-v1.js?v=2564"></script>
   <script type="module" src="/js/features/security/security-floor-intercom-v1.js?v=2559"></script>
   <script type="module" src="/js/features/security/security-floor-remote-config-v1.js?v=2618"></script>
-  <script type="module" src="/js/features/security/security-floor-pro-tools-v1.js?v=2618"></script>
+  <script type="module" src="/js/features/security/security-floor-pro-tools-v1.js?v=2619"></script>
   <script type="module" src="/js/features/security/security-floor-push-v1.js?v=2569"></script>
   <script type="module" src="/js/features/security/security-history-modal-v1.js?v=2559"></script>
   <script type="module" src="/js/features/security/toyoshima-security-dashboard-v1.js?v=2603"></script>

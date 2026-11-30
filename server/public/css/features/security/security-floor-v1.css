@@ -2855,7 +2855,8 @@ body.sf-customer #sf-staff-notify {
   display: block;
 }
 
-.sf-ops-safety {
+.sf-ops-safety,
+.sf-shelly-host {
   max-width: 1280px;
   margin: 12px auto 0;
   padding: 16px;
@@ -3068,6 +3069,7 @@ body.sf-customer #sf-staff-notify {
   cursor: not-allowed;
 }
 
+body.sf-customer #sf-shelly-host,
 body.sf-customer #sf-shelly-link,
 body.sf-customer #sf-infra-care {
   display: none !important;

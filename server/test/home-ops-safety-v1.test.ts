@@ -10,6 +10,7 @@ import {
   markSensorCustomerPushV1,
   noteCabinetTempV1,
   observeSensorHitV1,
+  opsSiteDisplayNameV1,
   resetOpsSafetyForTestV1,
   startMaintenanceV1,
 } from "../src/home/home-ops-safety-v1.js";
@@ -161,5 +162,21 @@ describe("home-ops-safety-v1", () => {
     assert.match(staff, /data-ops-minutes="0"/);
     assert.doesNotMatch(customer, /id="sf-ops-safety"/);
     assert.doesNotMatch(customer, /点検中モード/);
+    assert.equal(opsSiteDisplayNameV1("SEC-JP-TOYOSHIMA-001"), "豊島邸");
+    assert.equal(opsSiteDisplayNameV1("SEC-JP-ITABASHI-LIVE"), "板橋自宅");
+    assert.equal(
+      opsSiteDisplayNameV1("SEC-JP-RYUGASAKI-001"),
+      "ウォッシュメイト龍ヶ崎店"
+    );
+    assert.equal(opsSiteDisplayNameV1("SEC-JP-KEEPRISING-001"), "Keep Rising");
+    const card = fs.readFileSync(
+      path.join(publicDir, "js/features/security/ops-safety-card-v1.js"),
+      "utf8"
+    );
+    assert.match(card, /paintSeq/);
+    assert.match(card, /sf-site-select/);
+    assert.match(card, /seq !== paintSeq/);
+    assert.match(card, /liveSelectedSiteId/);
+    assert.doesNotMatch(customer, /作業中のみ社内通知を受信/);
   });
 });

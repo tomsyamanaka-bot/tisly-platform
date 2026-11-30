@@ -1,12 +1,31 @@
 /**
  * 社内画面だけの点検中カード。
+ * 選択中の物件だけを読む。
  * お客様画面には出さない。
  */
+
+import { onPropertyScopeChange } from "../../shared/property-scope-v1.js";
 
 let bound = false;
 let currentSiteId = "";
 let notifyItabashi = false;
 let endpointSynced = false;
+let paintSeq = 0;
+
+function selectedOptionLabel(siteId) {
+  const sel = document.getElementById("sf-site-select");
+  if (!sel) return "";
+  const hit = [...sel.options].find((opt) => opt.value === siteId);
+  return String(hit?.textContent || "").trim();
+}
+
+function liveSelectedSiteId(siteId) {
+  const selected = String(
+    document.getElementById("sf-site-select")?.value || ""
+  ).trim();
+  if (selected) return selected;
+  return String(siteId || currentSiteId || "").trim();
+}
 
 function text(id, value) {
   const node = document.getElementById(id);
@@ -80,32 +99,67 @@ function paint(data) {
   paintNotify(data);
 }
 
+function paintSiteHeading(siteId) {
+  const name = selectedOptionLabel(siteId) || "選択中の物件";
+  text("sf-ops-safety-site", `対象: ${name}`);
+  const notify = document.getElementById("sf-staff-notify-site");
+  if (notify) notify.textContent = `対象: ${name}`;
+  text("sf-ops-safety-banner", "読み込み中");
+  text("sf-ops-safety-temp", "盤内温度: —");
+  text("sf-ops-uptime", "連続稼働時間: —");
+  text("sf-ops-reset", "前回起動理由: —");
+  const status = document.getElementById("sf-staff-notify-status");
+  if (status) status.textContent = "—";
+}
+
 export async function refreshOpsSafetyCardV1(siteId) {
-  currentSiteId = String(siteId || currentSiteId || "").trim();
+  if (document.body.classList.contains("sf-customer")) return;
+  const next = liveSelectedSiteId(siteId);
+  currentSiteId = next;
+  const seq = ++paintSeq;
   if (!document.getElementById("sf-ops-safety")) return;
-  if (!currentSiteId) {
+  paintSiteHeading(next);
+  if (!next) {
     paint(null);
     return;
   }
   const url =
     "/api/home/v1/ops-safety?siteId=" +
-    encodeURIComponent(currentSiteId);
-  const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
-  const data = await res.json();
-  if (data?.ok) paint(data);
+    encodeURIComponent(next);
+  try {
+    const res = await fetch(url, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const data = await res.json();
+    /*
+     * 遅い応答は捨てる。
+     * 前の物件の温度を残さない。
+     */
+    if (seq !== paintSeq) return;
+    if (liveSelectedSiteId() !== next) return;
+    if (String(data?.siteId || "") !== next) return;
+    if (data?.ok) paint(data);
+    else text("sf-ops-safety-banner", "状態を読めませんでした");
+  } catch {
+    if (seq !== paintSeq) return;
+    text("sf-ops-safety-banner", "状態を読めませんでした");
+  }
   void syncStaffEndpointOnce();
 }
 
 async function postMinutes(minutes) {
-  if (!currentSiteId) return;
+  const siteId = liveSelectedSiteId(currentSiteId);
+  currentSiteId = siteId;
+  if (!siteId) return;
   const res = await fetch("/api/home/v1/ops-safety/maintenance", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ siteId: currentSiteId, minutes }),
+    body: JSON.stringify({ siteId, minutes }),
   });
   const data = await res.json();
-  if (data?.ok) paint(data);
+  if (data?.ok && liveSelectedSiteId() === siteId) paint(data);
 }
 
 async function readPushEndpoint() {
@@ -131,17 +185,19 @@ function paintSyncNote(data) {
 }
 
 async function postNotify(body) {
-  if (!currentSiteId) return;
+  const siteId = liveSelectedSiteId(currentSiteId);
+  currentSiteId = siteId;
+  if (!siteId) return;
   if (document.body.classList.contains("sf-customer")) return;
   const endpoint = await readPushEndpoint();
   const res = await fetch("/api/home/v1/staff-notify", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ siteId: currentSiteId, endpoint, ...body }),
+    body: JSON.stringify({ siteId, endpoint, ...body }),
   });
   const data = await res.json();
-  if (data?.ok) {
+  if (data?.ok && liveSelectedSiteId() === siteId) {
     paint(data);
     paintSyncNote(data);
   }
@@ -206,8 +262,18 @@ function bindOpsSafetyCardV1() {
       });
     }
   );
+  document.getElementById("sf-site-select")?.addEventListener("change", (event) => {
+    void refreshOpsSafetyCardV1(event.target?.value || "");
+  });
+  onPropertyScopeChange((detail) => {
+    const siteId = String(detail?.selectedSiteId || "").trim();
+    if (!siteId) return;
+    void refreshOpsSafetyCardV1(siteId);
+  });
   window.setInterval(() => {
-    void refreshOpsSafetyCardV1(currentSiteId);
+    void refreshOpsSafetyCardV1(
+      document.getElementById("sf-site-select")?.value || currentSiteId
+    );
   }, 30000);
 }
 

@@ -17,7 +17,7 @@ import {
   otaDeployNeedsConfirmV1,
   resolveOtaSiteSlugV1,
 } from "./ota-site-card-v1.js";
-import { refreshOpsSafetyCardV1 } from "./ops-safety-card-v1.js?v=2602";
+import { refreshOpsSafetyCardV1 } from "./ops-safety-card-v1.js?v=2619";
 import {
   getSelectedSiteId,
   onPropertyScopeChange,
@@ -101,10 +101,32 @@ function resolveShellyStorageSiteId(securitySiteId) {
   return id;
 }
 
+function liveSecuritySiteId() {
+  return String(
+    $("sf-site-select")?.value || currentSecuritySiteId || ""
+  ).trim();
+}
+
+/**
+ * 保存と送信は、いま選んでいる
+ * ドロップダウンの物件だけを使う。
+ */
+function liveShellySiteId() {
+  const security = liveSecuritySiteId();
+  return (
+    resolveShellyStorageSiteId(security) ||
+    resolveShellyStorageSiteId(resolveHomeSiteId(security)) ||
+    ""
+  );
+}
+
 function setHomeSite(securitySiteId, opts = {}) {
   const prevShelly = currentShellySiteId;
-  currentSecuritySiteId = String(securitySiteId || "").trim();
-  currentHomeSiteId = resolveHomeSiteId(securitySiteId);
+  const prevSecurity = currentSecuritySiteId;
+  currentSecuritySiteId = String(
+    securitySiteId || liveSecuritySiteId() || ""
+  ).trim();
+  currentHomeSiteId = resolveHomeSiteId(currentSecuritySiteId);
   currentShellySiteId =
     resolveShellyStorageSiteId(currentSecuritySiteId) ||
     resolveShellyStorageSiteId(currentHomeSiteId);
@@ -114,10 +136,13 @@ function setHomeSite(securitySiteId, opts = {}) {
     label.textContent = selectedSiteLabel(currentSecuritySiteId);
   }
   applyToyoshimaOptionalModuleVisibility();
-  if (currentShellySiteId !== prevShelly) blankShellyLinkForm();
+  const shellyChanged = currentShellySiteId !== prevShelly;
+  const siteChanged = currentSecuritySiteId !== prevSecurity;
+  if (shellyChanged) blankShellyLinkForm();
   if (opts.silent) {
-    if (currentShellySiteId !== prevShelly) {
-      loadShellyLinkPanel().catch(() => {});
+    if (shellyChanged) loadShellyLinkPanel().catch(() => {});
+    if (siteChanged) {
+      refreshOpsSafetyCardV1(currentSecuritySiteId).catch(() => {});
     }
     return;
   }
@@ -614,11 +639,13 @@ function staffShellyHeaders() {
 }
 
 async function runShellyColdReboot() {
+  const siteId = liveShellySiteId();
+  currentShellySiteId = siteId;
   const data = await fetchJson(`${HOME_API}/hardware/shelly-cold-reboot`, {
     method: "POST",
     headers: staffShellyHeaders(),
     body: JSON.stringify({
-      siteId: currentShellySiteId,
+      siteId,
       actor: "operator-pro",
     }),
   });
@@ -719,7 +746,9 @@ function blankShellyLinkForm() {
 async function loadShellyLinkPanel() {
   if (document.body.classList.contains("sf-customer")) return;
   if (!$("sf-shelly-link")) return;
-  const siteId = currentShellySiteId;
+  const siteId = liveShellySiteId();
+  currentShellySiteId = siteId;
+  currentSecuritySiteId = liveSecuritySiteId();
   const seq = ++shellyPaintSeq;
   blankShellyLinkForm();
   if (!siteId) return;
@@ -728,7 +757,7 @@ async function loadShellyLinkPanel() {
       siteId
     )}`
   );
-  if (seq !== shellyPaintSeq || siteId !== currentShellySiteId) return;
+  if (seq !== shellyPaintSeq || siteId !== liveShellySiteId()) return;
   const f = data.failsafe || {};
   const enabled = $("sf-shelly-link-enabled");
   const enabledLabel = $("sf-shelly-link-enabled-label");
@@ -750,13 +779,14 @@ async function loadShellyLinkPanel() {
   if (mask) {
     mask.textContent = f.shellyAuthKeyDisplay
       ? `登録済み: ${f.shellyAuthKeyDisplay}`
-      : "認証キー未設定（環境変数でも可）";
+      : "認証キー未設定";
   }
   paintShellyLinkGuide();
 }
 
 async function saveShellyLinkPanel() {
-  const siteId = currentShellySiteId;
+  const siteId = liveShellySiteId();
+  currentShellySiteId = siteId;
   if (!siteId) {
     toast("物件を選んでから保存してください");
     return;
@@ -1121,10 +1151,13 @@ function bindProToolsUi() {
   });
 
   onPropertyScopeChange((detail) => {
-    const siteId =
+    const siteId = String(
       detail?.selectedSiteId ||
-      $("sf-site-select")?.value ||
-      "SEC-JP-ITABASHI-LIVE";
+        $("sf-site-select")?.value ||
+        currentSecuritySiteId ||
+        ""
+    ).trim();
+    if (!siteId) return;
     setHomeSite(siteId);
   });
 
