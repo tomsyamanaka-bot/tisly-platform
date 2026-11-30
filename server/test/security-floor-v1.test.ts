@@ -739,7 +739,8 @@ describe("security-floor-v1", () => {
     assert.equal(opHtml.match(/id="sf-shelly-link"/g)?.length, 1);
     assert.doesNotMatch(opHtml, /電源フェイルセーフ設定/);
     assert.doesNotMatch(opHtml, /sf-pro-shelly-auto/);
-    assert.match(opHtml, /今すぐ電源を5秒切って再投入/);
+    assert.doesNotMatch(opHtml, /今すぐ電源を5秒切って再投入/);
+    assert.match(opHtml, /ShellyでPoE電源を5秒再起動/);
     assert.doesNotMatch(opHtml, /Shelly自律監視スクリプト/);
     assert.match(opHtml, /ハートビート死活監視/);
     assert.match(opHtml, /sf-pro-hb-watch/);
