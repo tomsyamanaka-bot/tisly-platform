@@ -92,40 +92,27 @@ export function otaCardStatusText(data) {
   return waiting ? "更新待機中" : "最新適用済み";
 }
 
-/** 画面を開いた直後。全現場は OFF、配信先はステージング。 */
+/** 画面を開いた直後。配信先はステージングの1物件。 */
 export const OTA_CARD_SAFE_DEFAULTS_V1 = {
   allSites: false,
   channel: "staging",
 };
 
 /**
- * 本番、または全現場は確認が要る。
- * ステージングの1物件だけはそのまま。
+ * 本番の1物件だけ確認が要る。
+ * ステージングの1物件はそのまま配信する。
  */
 export function otaDeployNeedsConfirmV1(input) {
-  const allSites = input?.allSites === true;
   const channel = input?.channel === "production" ? "production" : "staging";
-  if (allSites && channel === "production") {
-    return { confirm: true, kind: "all-production" };
-  }
   if (channel === "production") {
     return { confirm: true, kind: "production" };
-  }
-  if (allSites) {
-    return { confirm: true, kind: "all-staging" };
   }
   return { confirm: false, kind: "staging-one" };
 }
 
 export function otaConfirmMessageV1(kind) {
-  if (kind === "all-production") {
-    return "全顧客の本番実機へ配信します。未検証のコードは、この確認まで送りません。";
-  }
   if (kind === "production") {
     return "選択中の物件の本番実機へ配信します。未検証のコードは、この確認まで送りません。";
-  }
-  if (kind === "all-staging") {
-    return "全現場のステージングへ配信予約します。本番の実機にはまだ送りません。";
   }
   return "";
 }
@@ -153,21 +140,15 @@ export function buildOtaDeployRequestV1(input) {
   const liveId = String(input?.siteId || "").trim();
   const channel = input?.channel === "staging" ? "staging" : "production";
   const confirmProduction = input?.confirmProduction === true;
-  const confirmAllSites = input?.confirmAllSites === true;
-  if (input?.allSites === true) {
-    return {
-      ok: true,
-      slug: "all",
-      url: "/api/firmware/all/deploy",
-      body: {
-        channel,
-        allSites: true,
-        siteId: "all",
-        currentSiteId: liveId || "all",
-        confirmProduction,
-        confirmAllSites,
-      },
-    };
+  /* 一括フラグが残っていても、全現場の
+   * URL は組まず、その場で配信を止める。
+   */
+  if (
+    input?.allSites === true ||
+    input?.broadcast === true ||
+    String(input?.scope || "").trim().toLowerCase() === "all"
+  ) {
+    return { ok: false, reason: "all-sites-disabled" };
   }
   const slug = resolveOtaSiteSlugV1(liveId);
   if (!slug) return { ok: false, reason: "unmapped" };
@@ -181,10 +162,10 @@ export function buildOtaDeployRequestV1(input) {
     body: {
       channel,
       allSites: false,
+      broadcast: false,
       siteId: liveId,
       currentSiteId: liveId,
       confirmProduction,
-      confirmAllSites,
     },
   };
 }

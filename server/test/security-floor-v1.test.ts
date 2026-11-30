@@ -763,12 +763,24 @@ describe("security-floor-v1", () => {
     assert.doesNotMatch(customerHtml, /id="sf-pro-ota-panel"/);
     assert.doesNotMatch(customerHtml, /id="sf-site-select"/);
     assert.match(opJs, /refreshSecurityProToolsSiteV1/);
-    assert.match(opHtml, /全現場一括配信/);
+    assert.doesNotMatch(opHtml, /全現場一括配信/);
+    assert.doesNotMatch(opHtml, /id="sf-ota-all-sites"/);
+    assert.match(opHtml, /選択中の1物件のみへ配信します/);
+    assert.match(opHtml, /板橋自宅（ステージング）で動作確認/);
     assert.match(opHtml, /ステージング \/ 本番/);
-    assert.match(opHtml, /id="sf-ota-all-sites"/);
     assert.match(opHtml, /id="sf-ota-staging" checked/);
     assert.match(opHtml, /id="sf-ota-guard"/);
-    assert.doesNotMatch(opHtml, /id="sf-ota-all-sites" checked/);
+    assert.match(opHtml, /id="sf-ota-deploy"/);
+    const proToolsJs = fs.readFileSync(
+      path.join(
+        publicDir,
+        "js/features/security/security-floor-pro-tools-v1.js"
+      ),
+      "utf8"
+    );
+    assert.doesNotMatch(proToolsJs, /sf-ota-all-sites/);
+    assert.doesNotMatch(proToolsJs, /全現場一括配信/);
+    assert.match(proToolsJs, /buildOtaDeployRequestV1/);
     assert.match(opHtml, /出荷前キッティング・ステータス連携/);
     assert.match(opHtml, /sf-pro-kitting-panel/);
     assert.match(opHtml, /出荷準備完了（正常）|shippable/);

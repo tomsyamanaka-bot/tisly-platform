@@ -34,12 +34,20 @@ test("OTA card starts on staging and asks before production", () => {
   });
   assert.equal(production.confirm, true);
   assert.equal(production.kind, "production");
-  const all = otaDeployNeedsConfirmV1({
-    allSites: true,
+  assert.match(otaConfirmMessageV1(production.kind), /選択中の物件/);
+  const blocked = buildOtaDeployRequestV1({
+    siteId: "SEC-JP-TOYOSHIMA-001",
     channel: "production",
+    allSites: true,
   });
-  assert.equal(all.kind, "all-production");
-  assert.match(otaConfirmMessageV1(all.kind), /全顧客/);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.reason, "all-sites-disabled");
+  const broadcast = buildOtaDeployRequestV1({
+    siteId: "SEC-JP-ITABASHI-LIVE",
+    channel: "staging",
+    broadcast: true,
+  });
+  assert.equal(broadcast.ok, false);
   const quiet = buildOtaDeployRequestV1({
     siteId: "SEC-JP-TOYOSHIMA-001",
     channel: "staging",

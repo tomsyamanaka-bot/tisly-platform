@@ -16,7 +16,7 @@ import {
 import { bindGuardViewerLaunchersV1 } from "./open-guard-viewer-v1.js";
 import { showViewportToast } from "./toast-viewport-v1.js";
 import { tislyCustomerUpdateStatusLabel } from "../../tisly-release-version-v1.js";
-import { buildOtaDeployRequestV1 } from "./ota-site-card-v1.js";
+import { buildOtaDeployRequestV1 } from "./ota-site-card-v1.js?v=2623";
 import {
   bindSecurityHistoryModalV1,
   openSecurityHistoryModalV1,

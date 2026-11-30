@@ -124,7 +124,7 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.match(res.text, /DO2\+DO3/);
   });
 
-  it("production and all-sites deploy require confirmation", async () => {
+  it("production needs confirmation and all-sites is rejected", async () => {
     const production = await request(app)
       .post("/api/firmware/toyoshima/deploy")
       .send({ channel: "production" });
@@ -132,9 +132,22 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(production.body.ok, false);
     const allSites = await request(app)
       .post("/api/firmware/all/deploy")
-      .send({ channel: "staging", allSites: true });
-    assert.equal(allSites.status, 409);
+      .send({
+        channel: "staging",
+        allSites: true,
+        confirmAllSites: true,
+      });
+    assert.equal(allSites.status, 400);
     assert.match(allSites.body.error, /all-sites/);
+    const broadcast = await request(app)
+      .post("/api/firmware/toyoshima/deploy")
+      .send({
+        channel: "staging",
+        broadcast: true,
+        siteId: "toyoshima",
+      });
+    assert.equal(broadcast.status, 400);
+    assert.match(broadcast.body.error, /all-sites/);
   });
 
   it("POST deploy sets pending and has_ota_update", async () => {
@@ -262,19 +275,36 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(version.body.runningVersion, "1.2.61");
   });
 
-  it("POST all deploy covers both sites", async () => {
-    const res = await request(app)
-      .post("/api/firmware/all/deploy")
+  it("rejects bulk or missing site and accepts one site", async () => {
+    resetTislyOtaStoreForTestV1();
+    const missing = await request(app)
+      .post("/api/firmware/ota")
+      .send({ channel: "staging" });
+    assert.equal(missing.status, 400);
+    assert.match(missing.body.error, /siteId/);
+    const many = await request(app)
+      .post("/api/firmware/ota")
       .send({
         channel: "staging",
-        allSites: true,
-        confirmAllSites: true,
+        siteId: ["toyoshima", "itabashi"],
       });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.channel, "staging");
-    assert.equal(res.body.sites.length, 4);
-    const keys = res.body.sites.map((s) => s.siteId).sort();
-    assert.deepEqual(keys, ["itabashi", "keeprising", "ryugasaki", "toyoshima"]);
+    assert.equal(many.status, 400);
+    assert.match(many.body.error, /all-sites/);
+    const one = await request(app)
+      .post("/api/firmware/ota")
+      .send({
+        channel: "staging",
+        tenantId: "SEC-JP-TOYOSHIMA-001",
+        allSites: false,
+      });
+    assert.equal(one.status, 200);
+    assert.equal(one.body.ok, true);
+    assert.equal(one.body.sites.length, 1);
+    assert.equal(one.body.sites[0].siteId, "toyoshima");
+    const itabashi = await request(app).get(
+      "/api/firmware/itabashi/version?channel=production"
+    );
+    assert.equal(itabashi.body.pending, false);
   });
 
   it("ships MicroPython OTA engine with A/B rollback", () => {
@@ -623,19 +653,16 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.ok(res.body.skipFiles.includes("config.py"));
   });
 
-  it("a new release reserves every site without force", async () => {
+  it("a new release does not reserve every site", async () => {
     resetTislyOtaStoreForTestV1();
     const first = armTislyOtaForNewReleaseV1("9.9.1");
-    assert.equal(first.armed, true);
-    assert.deepEqual(
-      [...first.sites].sort(),
-      ["itabashi", "keeprising", "ryugasaki", "toyoshima"]
-    );
+    assert.equal(first.armed, false);
+    assert.deepEqual(first.sites, []);
     const toyoshima = await request(app).get(
       `/api/firmware/toyoshima/version?firmware_version=${logicVersion("toyoshima_security.py")}`
     );
     assert.equal(toyoshima.body.force, false);
-    assert.equal(toyoshima.body.pending, true);
+    assert.equal(toyoshima.body.pending, false);
     assert.equal(toyoshima.body.update_required, false);
     assert.ok(toyoshima.body.skipFiles.includes("config.py"));
     const itabashi = await request(app).get(
@@ -644,9 +671,10 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(itabashi.body.version, logicVersion("security_light.py"));
     assert.match(itabashi.body.version, /^1\.6\./);
     assert.equal(itabashi.body.force, false);
-    assert.equal(itabashi.body.update_required, false);
+    assert.equal(itabashi.body.pending, false);
     const again = armTislyOtaForNewReleaseV1("9.9.1");
     assert.equal(again.armed, false);
+    assert.deepEqual(again.sites, []);
     const behind = await request(app).get(
       "/api/firmware/keeprising/version?firmware_version=1.2.1"
     );

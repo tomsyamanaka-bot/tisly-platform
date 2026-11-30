@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="128x128" href="/icons/icon-128.png?v=2508" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2508" />
   <title>TiSLY Security</title>
-  <link rel="stylesheet" href="/css/features/security/security-floor-v1.css?v=2622" />
+  <link rel="stylesheet" href="/css/features/security/security-floor-v1.css?v=2623" />
   <link rel="stylesheet" href="/css/features/security/tenant-setting-summary-v1.css?v=2573" />
   <link rel="stylesheet" href="/css/features/security/toyoshima-security-v1.css?v=2588" />
   <link rel="stylesheet" href="/css/features/security/keeprising-customer-settings-v1.css?v=2607" />
@@ -120,7 +120,7 @@
       <summary>🚀 TiSLY OTAファームウェア一元管理</summary>
       <p class="sf-pro-hint">
         USB不要。次回ハートビート時に現場RP2350が自律更新します。
-        ドロップダウンの選択中物件だけを表示します。
+        選択中の1物件のみへ配信します。本番配信の前に必ず板橋自宅（ステージング）で動作確認を行ってください。
         顧客画面（/customer）には表示されません。
       </p>
       <p class="sf-pro-hint" id="sf-ota-site">対象: —</p>
@@ -138,13 +138,6 @@
           <span class="sf-ota-val" id="sf-ota-heartbeat">未受信</span>
         </div>
       </div>
-      <label class="sf-pro-switch-row" for="sf-ota-all-sites">
-        <span>全現場一括配信</span>
-        <span class="sf-pro-switch">
-          <input type="checkbox" id="sf-ota-all-sites" />
-          <span id="sf-ota-all-sites-label">OFF</span>
-        </span>
-      </label>
       <label class="sf-pro-switch-row" for="sf-ota-staging">
         <span>ステージング / 本番</span>
         <span class="sf-pro-switch">
@@ -152,7 +145,7 @@
           <span id="sf-ota-staging-label">ステージング</span>
         </span>
       </label>
-      <p class="sf-pro-hint">初期状態はステージングです。本番と全現場は確認してから配信します。</p>
+      <p class="sf-pro-hint" id="sf-ota-single-note">初期状態はステージングです。選択中の1物件のみへ配信します。</p>
       <p class="sf-pro-hint" id="sf-ota-status">未取得</p>
       <div class="sf-pro-reboot-row">
         <button type="button" class="sf-pro-action-btn sf-pro-action-primary" id="sf-ota-deploy">
@@ -855,12 +848,12 @@
   <script type="module" src="/js/features/security/security-floor-manual-light-v1.js?v=2564"></script>
   <script type="module" src="/js/features/security/security-floor-intercom-v1.js?v=2559"></script>
   <script type="module" src="/js/features/security/security-floor-remote-config-v1.js?v=2618"></script>
-  <script type="module" src="/js/features/security/security-floor-pro-tools-v1.js?v=2622"></script>
+  <script type="module" src="/js/features/security/security-floor-pro-tools-v1.js?v=2623"></script>
   <script type="module" src="/js/features/security/chatter-protect-badge-v1.js?v=2620"></script>
   <script type="module" src="/js/features/security/security-floor-push-v1.js?v=2569"></script>
   <script type="module" src="/js/features/security/security-history-modal-v1.js?v=2559"></script>
-  <script type="module" src="/js/features/security/toyoshima-security-dashboard-v1.js?v=2603"></script>
-  <script type="module" src="/js/features/security/security-floor-operator-v1.js?v=2622"></script>
+  <script type="module" src="/js/features/security/toyoshima-security-dashboard-v1.js?v=2623"></script>
+  <script type="module" src="/js/features/security/security-floor-operator-v1.js?v=2623"></script>
   <div class="cls-modal" id="cls-modal" hidden>
     <div class="cls-modal-backdrop" data-cls-close></div>
     <section

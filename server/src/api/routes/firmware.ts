@@ -1,5 +1,5 @@
 /**
- * RP2350 全現場 OTA API
+ * RP2350 の OTA API。配信は1物件だけ。
  * GET  /api/firmware/:siteId/version
  * GET  /api/firmware/:siteId/script
  * POST /api/firmware/:siteId/deploy
@@ -33,57 +33,129 @@ function firstParam(raw: unknown): string {
   return String(raw ?? "").trim();
 }
 
-function respondFirmwareDeploy(
-  req: Request,
-  res: Response,
-  pathSiteId?: string
-): void {
+function flagOn(value: unknown): boolean {
+  return (
+    value === true || value === "true" || value === 1 || value === "1"
+  );
+}
+
+function textList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => String(item ?? "").trim())
+      .filter((item) => item.length > 0);
+  }
+  if (value == null || typeof value === "object") return [];
+  const text = String(value).trim();
+  return text ? [text] : [];
+}
+
+function firstText(value: unknown): string {
+  return textList(value)[0] ?? "";
+}
+
+function isBulkLabel(value: string): boolean {
+  const key = value.trim().toLowerCase();
+  return (
+    key === "all" ||
+    key === "*" ||
+    key === "core" ||
+    key === "all-sites" ||
+    key === "broadcast"
+  );
+}
+
+/**
+ * 一括フラグ、全現場キー、複数の物件IDは、
+ * 確認が付いていても配信しない。
+ */
+function hasBulkIntent(
+  body: Record<string, unknown>,
+  labels: string[]
+): boolean {
+  if (
+    flagOn(body.allSites) ||
+    flagOn(body.broadcast) ||
+    flagOn(body.all_sites) ||
+    flagOn(body.all)
+  ) {
+    return true;
+  }
+  const scope = String(body.scope ?? body.mode ?? body.target ?? "")
+    .trim()
+    .toLowerCase();
+  if (scope && isBulkLabel(scope)) return true;
+  const multi =
+    (Array.isArray(body.siteId) && textList(body.siteId).length > 1) ||
+    (Array.isArray(body.currentSiteId) &&
+      textList(body.currentSiteId).length > 1) ||
+    (Array.isArray(body.tenantId) && textList(body.tenantId).length > 1) ||
+    (Array.isArray(body.siteIds) && textList(body.siteIds).length > 0);
+  if (multi) return true;
+  return labels.some((label) => {
+    if (!label || !isBulkLabel(label)) return false;
+    return true;
+  });
+}
+
+function respondFirmwareDeploy(req: Request, res: Response): void {
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const pathKey = resolveTislyOtaSiteKeyV1(
-    pathSiteId || firstParam(req.params.siteId)
-  );
-  const bodyKey = resolveTislyOtaSiteKeyV1(
-    String(body.currentSiteId ?? body.siteId ?? "")
-  );
-  const allSites =
-    body.allSites === true ||
-    body.scope === "all" ||
-    pathKey === "all" ||
-    bodyKey === "all";
-  if (!allSites && !pathKey && !bodyKey) {
+  const routeSite = firstParam(req.params.siteId);
+  const querySite = firstText(req.query.siteId);
+  const preferredRaw =
+    firstText(body.currentSiteId) ||
+    firstText(body.siteId) ||
+    firstText(body.tenantId);
+  /* 一括フラグか全現場キー、複数の物件IDは、
+   * 確認が付いていても 400 で拒否する。
+   */
+  if (hasBulkIntent(body, [routeSite, querySite, preferredRaw])) {
+    res.status(400).json({
+      ok: false,
+      error: "all-sites deploy is disabled",
+    });
+    return;
+  }
+  const preferred = preferredRaw
+    ? resolveTislyOtaSiteKeyV1(preferredRaw)
+    : null;
+  const routeKey = routeSite ? resolveTislyOtaSiteKeyV1(routeSite) : null;
+  const queryKey =
+    !preferredRaw && !routeSite && querySite
+      ? resolveTislyOtaSiteKeyV1(querySite)
+      : null;
+  /* 配信先は1物件だけ。選択中のIDを
+   * パスより優先し、未指定は 400 にする。
+   */
+  let siteKey: TislyOtaSiteKeyV1 | null = null;
+  if (preferred && preferred !== "all") {
+    siteKey = preferred;
+  } else if (!preferredRaw && routeKey && routeKey !== "all") {
+    siteKey = routeKey;
+  } else if (queryKey && queryKey !== "all") {
+    siteKey = queryKey;
+  }
+  if (!siteKey) {
+    const provided = Boolean(preferredRaw || routeSite || querySite);
+    if (!provided) {
+      res.status(400).json({
+        ok: false,
+        error: "single siteId is required",
+      });
+      return;
+    }
     res.status(404).json({ ok: false, error: "unknown firmware site" });
     return;
   }
   const channel = parseChannel(body.channel ?? req.query.channel);
-  /* 本番と全現場は、画面の確認を
-   * 受けたリクエストだけ通す。
+  /* 本番は、画面の確認を受けた
+   * 1物件のリクエストだけ通す。
    */
   if (channel === "production" && body.confirmProduction !== true) {
     res.status(409).json({
       ok: false,
       error: "production confirm required",
     });
-    return;
-  }
-  if (allSites && body.confirmAllSites !== true) {
-    res.status(409).json({
-      ok: false,
-      error: "all-sites confirm required",
-    });
-    return;
-  }
-  /* 単独配信は選択中の
-   * currentSiteId を path より優先する
-   */
-  let siteKey: TislyOtaSiteKeyV1 | "all";
-  if (allSites) {
-    siteKey = "all";
-  } else if (bodyKey) {
-    siteKey = bodyKey;
-  } else if (pathKey) {
-    siteKey = pathKey;
-  } else {
-    res.status(404).json({ ok: false, error: "unknown firmware site" });
     return;
   }
   const result = deployTislyOtaFirmwareV1({
@@ -157,12 +229,7 @@ firmwareRouter.get("/:siteId/script", (req, res) => {
 });
 
 firmwareRouter.post("/ota", (req, res) => {
-  const siteId = firstParam(
-    (req.body as { siteId?: unknown } | undefined)?.siteId ??
-      req.query.siteId ??
-      "toyoshima"
-  );
-  respondFirmwareDeploy(req, res, siteId);
+  respondFirmwareDeploy(req, res);
 });
 
 firmwareRouter.post("/:siteId/deploy", (req, res) => {
@@ -170,10 +237,5 @@ firmwareRouter.post("/:siteId/deploy", (req, res) => {
 });
 
 firmwareDevicesOtaRouter.post("/ota", (req, res) => {
-  const siteId = firstParam(
-    (req.body as { siteId?: unknown } | undefined)?.siteId ??
-      req.query.siteId ??
-      "toyoshima"
-  );
-  respondFirmwareDeploy(req, res, siteId);
+  respondFirmwareDeploy(req, res);
 });

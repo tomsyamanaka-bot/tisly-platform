@@ -16,13 +16,13 @@ import {
   otaConfirmMessageV1,
   otaDeployNeedsConfirmV1,
   resolveOtaSiteSlugV1,
-} from "./ota-site-card-v1.js";
+} from "./ota-site-card-v1.js?v=2623";
 import { refreshOpsSafetyCardV1 } from "./ops-safety-card-v1.js?v=2619";
 import {
   getSelectedSiteId,
   onPropertyScopeChange,
 } from "../../shared/property-scope-v1.js";
-import { pinStaffShellyCard } from "./staff-shelly-card-v1.js?v=2622";
+import { pinStaffShellyCard } from "./staff-shelly-card-v1.js?v=2623";
 
 const HOME_API = "/api/home/v1";
 
@@ -362,11 +362,8 @@ function otaChannel() {
 }
 
 function paintOtaGuardLabels() {
-  const all = !!$("sf-ota-all-sites")?.checked;
   const staging = !!$("sf-ota-staging")?.checked;
-  const allLab = $("sf-ota-all-sites-label");
   const stageLab = $("sf-ota-staging-label");
-  if (allLab) allLab.textContent = all ? "ON" : "OFF";
   if (stageLab) stageLab.textContent = staging ? "ステージング" : "本番";
 }
 
@@ -412,9 +409,7 @@ async function loadOtaPanel(siteId) {
     if (deployBtn) deployBtn.disabled = true;
     return;
   }
-  if (deployBtn && !$("sf-ota-all-sites")?.checked) {
-    deployBtn.disabled = false;
-  }
+  if (deployBtn) deployBtn.disabled = false;
   const channel = otaChannel();
   const req = buildOtaVersionRequestV1(slug, channel, Date.now());
   const res = await fetch(req.url, req.init);
@@ -498,9 +493,8 @@ async function loadKittingPanel() {
 }
 
 async function deployOtaFirmware() {
-  const allSites = !!$("sf-ota-all-sites")?.checked;
   const channel = otaChannel();
-  const need = otaDeployNeedsConfirmV1({ allSites, channel });
+  const need = otaDeployNeedsConfirmV1({ channel });
   if (need.confirm) {
     const yes = await askOtaGuard(otaConfirmMessageV1(need.kind));
     if (!yes) return;
@@ -510,16 +504,13 @@ async function deployOtaFirmware() {
   const plan = buildOtaDeployRequestV1({
     siteId: liveId,
     channel,
-    allSites,
     confirmProduction: channel === "production",
-    confirmAllSites: allSites,
   });
   if (!plan.ok || !plan.body.currentSiteId) {
     toast("選択中の物件へは配信できません");
     return;
   }
   if (
-    !allSites &&
     plan.slug === "itabashi" &&
     !String(liveId).toUpperCase().includes("ITABASHI") &&
     !String(liveId).toUpperCase().includes("TOMS001") &&
@@ -1186,17 +1177,6 @@ function bindProToolsUi() {
     } catch (err) {
       toast(err.message || "OTA状態の取得に失敗");
     }
-  });
-
-  $("sf-ota-all-sites")?.addEventListener("change", async () => {
-    const box = $("sf-ota-all-sites");
-    if (box?.checked) {
-      const yes = await askOtaGuard(
-        "全現場一括配信をONにします。本番のまま配信すると、全顧客の実機が対象です。"
-      );
-      if (!yes && box) box.checked = false;
-    }
-    paintOtaGuardLabels();
   });
 
   $("sf-ota-staging")?.addEventListener("change", async () => {

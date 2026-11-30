@@ -13,9 +13,11 @@
 // 振込先の枠を白地と紺で残す。v2613。
 // 社内の顧客ログイン再発行は v2615。
 // 一覧をモーダルへ畳んだのは v2616。
+// OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2622-shelly-every-site";
+const SW_VERSION = "tisly-pwa-v2623-ota-single-site";
+/* tisly-pwa-v2622-shelly-every-site */
 /* tisly-pwa-v2620-chatter-protect */
 /* tisly-pwa-v2617-shelly-site-split */
 /* tisly-pwa-v2616-customer-login-modal */
@@ -598,12 +600,16 @@ async function cacheFirstStaleWhileRevalidate(request, cacheName) {
   return shell || new Response("Offline", { status: 503 });
 }
 
-/** 更新を即時反映したいスクリプト・CSS */
+/** 更新を即時反映したいスクリプト・CSS・社内の警備画面 */
 function shouldBypassHttpCache(pathname) {
   return (
     pathname.startsWith("/js/features/gas-monitor/") ||
     pathname.startsWith("/js/features/home/") ||
     pathname.startsWith("/js/features/security/") ||
+    pathname === "/security-v1" ||
+    pathname === "/security-v1.html" ||
+    pathname === "/app/security" ||
+    pathname === "/app/security-v1" ||
     pathname.startsWith("/js/customer-") ||
     pathname === "/css/features/gas-monitor/gas-monitor-v1.css" ||
     pathname.startsWith("/css/features/home/") ||

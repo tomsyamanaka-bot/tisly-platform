@@ -262,18 +262,13 @@ const SITE_PROFILES: SiteProfileV1[] = [
   },
 ];
 
-/** 稼働中の4現場。卓上コアは一括予約に入れない。 */
-const LIVE_OTA_SITE_KEYS: TislyOtaSiteKeyV1[] = [
-  "toyoshima",
-  "itabashi",
-  "ryugasaki",
-  "keeprising",
-];
-
+/** 全現場へは広げない。1物件以外はここで止める。 */
 function deploySiteKeys(
   siteKey: TislyOtaSiteKeyV1 | "all"
 ): TislyOtaSiteKeyV1[] {
-  if (siteKey === "all") return [...LIVE_OTA_SITE_KEYS];
+  if (siteKey === "all") {
+    throw new Error("all-sites deploy is disabled");
+  }
   return [siteKey];
 }
 
@@ -1022,25 +1017,20 @@ function readProductReleaseV1(): string {
   return "";
 }
 
-/** 全現場の配信予約を付ける。force は付けない。config.py は配らない。 */
+/**
+ * 全現場予約は廃止した。呼び出し元が残っても、
+ * pending は付けず、配信ストアも書き換えない。
+ */
 export function reserveTislyOtaAllSitesV1(): {
   sites: TislyOtaSiteKeyV1[];
   force: false;
 } {
-  const result = deployTislyOtaFirmwareV1({
-    siteKey: "all",
-    force: false,
-  });
-  return {
-    sites: result.sites.map((site) => site.siteId),
-    force: false,
-  };
+  return { sites: [], force: false };
 }
 
 /**
- * 製品版が変わった起動だけ、全現場の OTA 予約を付ける。
- * 同じ版の再起動では予約をやり直さない。
- * テストから版を渡したときだけ、テスト環境でも予約する。
+ * 製品版が変わった起動でも、全現場へは予約しない。
+ * ストアは読まず、pending も立てない。
  */
 export function armTislyOtaForNewReleaseV1(release?: string): {
   armed: boolean;
@@ -1049,18 +1039,7 @@ export function armTislyOtaForNewReleaseV1(release?: string): {
 } {
   const current = String(release || readProductReleaseV1() || "").trim();
   if (!current) return { armed: false, release: "", sites: [] };
-  if (process.env.NODE_ENV === "test" && release == null) {
-    return { armed: false, release: current, sites: [] };
-  }
-  const store = loadStore();
-  if (store.armedRelease === current) {
-    return { armed: false, release: current, sites: [] };
-  }
-  const reserved = reserveTislyOtaAllSitesV1();
-  const next = loadStore();
-  next.armedRelease = current;
-  saveStore(next);
-  return { armed: true, release: current, sites: reserved.sites };
+  return { armed: false, release: current, sites: [] };
 }
 
 export function deployTislyOtaFirmwareV1(input: {
@@ -1073,6 +1052,9 @@ export function deployTislyOtaFirmwareV1(input: {
   sites: TislyOtaVersionPayloadV1[];
   message: string;
 } {
+  if (input.siteKey === "all") {
+    throw new Error("all-sites deploy is disabled");
+  }
   const channel = input.channel === "staging" ? "staging" : "production";
   const keys = deploySiteKeys(input.siteKey);
   const store = loadStore();
