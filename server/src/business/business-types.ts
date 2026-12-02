@@ -193,6 +193,12 @@ export interface EstimateLineItem {
   priceSource?: string;
   /** 将来の発注連携対象フラグ */
   orderTarget?: boolean;
+  /** 社内だけ。原価未入力の警告に使う */
+  needsManualCost?: boolean;
+  /** 社内だけ。売価に足さず原価だけ計上する */
+  staffCostOnly?: boolean;
+  /** LINE見積の読込で作った明細 */
+  fromLineQuote?: boolean;
 }
 
 export interface Estimate {

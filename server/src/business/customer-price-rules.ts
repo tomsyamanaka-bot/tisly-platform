@@ -238,6 +238,9 @@ export function applyCustomerPriceToItems(
   const costMult = rule?.costMultiplier ?? DEFAULT_PRICE_RULE.costMultiplier;
   const laborMult = rule?.laborMultiplier ?? DEFAULT_PRICE_RULE.laborMultiplier;
   return items.map((item) => {
+    if (item.staffCostOnly) {
+      return { ...item, unitPrice: 0, amount: 0 };
+    }
     if (!isPriceRuleTargetLineItem(item)) {
       return { ...item, amount: lineAmount(item.quantity, item.unitPrice) };
     }

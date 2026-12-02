@@ -61,6 +61,7 @@ import { pwaHubRouter } from "./api/routes/pwa-hub.js";
 import { surveyRouter } from "./api/routes/survey.js";
 import { surveyV1Router } from "./api/routes/survey-v1.js";
 import { estimateV1Router } from "./api/routes/estimate-v1.js";
+import { lineQuoteCostV1Router } from "./api/routes/line-quote-cost-v1.js";
 import { scheduleRouter } from "./api/routes/schedule.js";
 import { googleCalendarRouter } from "./api/routes/google-calendar.js";
 import { googleCalendarDebugRouter } from "./api/routes/google-calendar-debug.js";
@@ -159,6 +160,7 @@ export function createApp(): express.Application {
   app.use("/api/survey", surveyRouter);
   app.use("/api/survey/v1", surveyV1Router);
   app.use("/api/estimate/v1", estimateV1Router);
+  app.use("/api/estimate", lineQuoteCostV1Router);
   app.use("/api/schedule/v1", scheduleRouter);
   app.use("/api/schedule", scheduleRouter);
   app.use("/api/google-calendar", googleCalendarRouter);

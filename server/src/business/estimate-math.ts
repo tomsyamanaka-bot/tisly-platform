@@ -62,7 +62,9 @@ export function normalizeLineItems(
 ): EstimateLineItem[] {
   return raw.map((r) => {
     const qty = Number(r.quantity ?? 1);
-    const unitPrice = Number(r.unitPrice ?? 0);
+    const staffCostOnly = r.staffCostOnly === true;
+    const needsManualCost = r.needsManualCost === true;
+    const unitPrice = staffCostOnly ? 0 : Number(r.unitPrice ?? 0);
     return {
       id: r.id ?? uuid(),
       category: r.category ?? "other",
@@ -70,8 +72,16 @@ export function normalizeLineItems(
       unit: r.unit ?? "式",
       quantity: qty,
       unitPrice,
-      amount: r.amount ?? lineAmount(qty, unitPrice),
-      costPrice: r.costPrice != null ? Number(r.costPrice) : undefined,
+      amount: staffCostOnly ? 0 : (r.amount ?? lineAmount(qty, unitPrice)),
+      costPrice:
+        needsManualCost && (r.costPrice == null || r.costPrice === ("" as unknown))
+          ? undefined
+          : r.costPrice != null
+            ? Number(r.costPrice)
+            : undefined,
+      needsManualCost,
+      staffCostOnly,
+      fromLineQuote: r.fromLineQuote === true,
       subcontractUnitPrice: optionalNumber(r.subcontractUnitPrice),
       laborUnitPrice: optionalNumber(r.laborUnitPrice),
       recommendedVendor: optionalText(r.recommendedVendor),

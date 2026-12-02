@@ -295,7 +295,7 @@ export function isEmptyLineItem(item: EstimateLineItem): boolean {
 
 export function itemsToTomsLines(items: EstimateLineItem[]): TomsEstimateLine[] {
   return items
-    .filter((item) => !isEmptyLineItem(item))
+    .filter((item) => item.staffCostOnly !== true && !isEmptyLineItem(item))
     .map((item, i) => ({
       lineNo: i + 1,
       description: filterCustomerFacingLineDescription(lineDescription(item)),

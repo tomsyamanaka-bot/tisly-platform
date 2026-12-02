@@ -654,6 +654,56 @@
     .margin-band-standard { background: #d97706; }
     .margin-band-thin { background: #dc2626; }
     .margin-band-idle { background: #1E3A8A; }
+    .margin-band-unset { background: #ea580c; }
+    .cost-unset-badge {
+      margin: 0.45rem 0 0;
+      padding: 0.65rem 0.75rem;
+      border-radius: 12px;
+      background: #ffedd5;
+      color: #9a3412;
+      border: 2px solid #ea580c;
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .cost-unset-badge[hidden] { display: none !important; }
+    .cost-staff-only {
+      margin: 0.4rem 0 0;
+      color: #1E3A8A;
+      font-weight: 700;
+      font-size: 0.82rem;
+    }
+    .line-quote-tax { display: flex; flex-direction: column; gap: 0.45rem; margin: 0.6rem 0; }
+    .line-quote-tax .cost-cat-chip { min-height: 56px; border-radius: 14px; white-space: normal; text-align: left; }
+    .line-quote-preview-card {
+      border: 1px solid #1E3A8A;
+      border-radius: 14px;
+      padding: 0.75rem;
+      margin: 0.45rem 0;
+      background: #fff;
+    }
+    .line-quote-preview-card p { margin: 0.2rem 0; }
+    .line-quote-quick { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.65rem; }
+    .line-quote-quick .btn-main { min-height: 56px; border-radius: 14px; }
+    #line-quote-text {
+      width: 100%;
+      min-height: 120px;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 0.7rem;
+      font-size: 1rem;
+    }
+    #btn-open-line-quote,
+    #line-quote-modal .btn-main,
+    #line-quote-modal .btn-sub {
+      min-height: 56px;
+      border-radius: 14px;
+      width: 100%;
+    }
+    #line-quote-modal .line-quote-tax .cost-cat-chip.is-tax-on {
+      background: #1E3A8A;
+      color: #fff;
+      border-color: #1E3A8A;
+    }
     .margin-metrics { display: grid; gap: 0.35rem; margin-top: 0.65rem; }
     .margin-metrics div { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid #e2e8f0; }
     .margin-line-table { display: grid; gap: 0.4rem; margin-top: 0.4rem; }
@@ -807,6 +857,9 @@
 
       <p class="section-label">🧾 お見積りの内訳</p>
       <p class="section-hint">項目を追加・並べ替え・削除できます</p>
+      <div class="staff-cost-tools" style="margin-bottom:0.65rem;">
+        <button type="button" class="btn-main blue" id="btn-open-line-quote">📷 LINE見積スクショ読込</button>
+      </div>
 
       <!-- 写真で見積もり作成（既存明細は末尾追記のみ） -->
       <div class="line-image-parse-panel" id="line-image-parse-panel">
@@ -875,6 +928,10 @@
         </div>
         <div id="line-list"></div>
         <button type="button" class="btn-sub blue" id="btn-add-line" style="margin-top:0.5rem;">＋ 項目を追加</button>
+        <div class="staff-cost-tools line-quote-quick">
+          <button type="button" class="btn-main blue" id="btn-add-labor-cost">＋ 工事人工・施工手間を追加（原価計上）</button>
+          <button type="button" class="btn-main blue" id="btn-add-misc-cost">＋ ケーブル・配管・雑材一式を追加（原価計上）</button>
+        </div>
         <div class="shusei-discount-box">
           <p class="section-label" style="margin:0 0 0.35rem;">出精値引き</p>
           <label class="friendly-label">出精値引き金額（円）
@@ -1078,6 +1135,27 @@
       <div id="cost-master-categories" class="cost-cat-row"></div>
       <div id="cost-master-results"></div>
       <button type="button" class="btn-main blue" id="btn-close-cost-master" style="min-height:56px;border-radius:14px;">閉じる</button>
+    </div>
+  </div>
+  <div id="line-quote-modal" class="cost-master-modal staff-cost-tools hidden" role="dialog" aria-modal="true" aria-labelledby="line-quote-title">
+    <div class="cost-master-sheet">
+      <h3 id="line-quote-title">📷 LINE見積スクショ読込</h3>
+      <p class="section-hint">LINEの画像か、トークの文章を読みます。仕入原価と利益率は社内画面だけです。</p>
+      <input type="file" id="line-quote-files" accept="image/*" multiple hidden />
+      <button type="button" class="btn-main blue" id="btn-line-quote-pick">画像を選ぶ（複数可）</button>
+      <p id="line-quote-file-label" class="section-hint">画像は未選択です。文章だけでも読み込めます。</p>
+      <label class="friendly-label" for="line-quote-text">LINEテキスト貼り付け
+        <textarea id="line-quote-text" placeholder="トークの見積文を貼り付け"></textarea>
+      </label>
+      <div class="line-quote-tax" role="group" aria-label="LINE金額の税区分">
+        <button type="button" class="cost-cat-chip is-tax-on" id="btn-tax-exclusive">LINE金額を【税抜】として扱う</button>
+        <button type="button" class="cost-cat-chip" id="btn-tax-inclusive">LINE金額を【税込】として扱う</button>
+      </div>
+      <button type="button" class="btn-main blue" id="btn-line-quote-read">読み込んでプレビュー</button>
+      <div id="line-quote-preview"></div>
+      <button type="button" class="btn-main blue" id="btn-line-quote-append">見積明細へ一括反映</button>
+      <button type="button" class="btn-sub blue" id="btn-line-quote-replace">今の明細と入れ替え</button>
+      <button type="button" class="btn-main blue" id="btn-close-line-quote">閉じる</button>
     </div>
   </div>
   <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v22"></script>

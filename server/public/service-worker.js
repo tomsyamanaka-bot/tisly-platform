@@ -18,7 +18,8 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2633-home-itabashi";
+const SW_VERSION = "tisly-pwa-v2634-line-quote-cost";
+/* tisly-pwa-v2633-home-itabashi */
 /* tisly-pwa-v2632-cost-margin */
 /* tisly-pwa-v2623-ota-single-site */
 /* tisly-pwa-v2622-shelly-every-site */
@@ -624,8 +625,11 @@ function shouldBypassHttpCache(pathname) {
     pathname === "/js/features/floorplan-builder/floorplan-security-bridge-v1.js" ||
     pathname === "/js/pdf-share-v1.js" ||
     pathname === "/js/document-viewer-v1.js" ||
+    pathname === "/estimate-v1" ||
+    pathname === "/estimate-v1.html" ||
     pathname === "/js/estimate-v1.js" ||
     pathname === "/js/estimate-cost-margin-v1.js" ||
+    pathname === "/js/estimate-line-quote-v1.js" ||
     pathname === "/js/projects-v1.js" ||
     pathname === "/js/project-mgmt-detail-v1.js" ||
     pathname === "/js/survey-pdf-actions-v1.js"

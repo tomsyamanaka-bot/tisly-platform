@@ -242,7 +242,13 @@ export function buildTomsEstimateLineShareTextV1(input: {
       ...it,
       name: filterCustomerFacingLineDescription(it.name).replace(/\n/g, " ").trim(),
     }))
-    .filter((it) => it.name);
+    .filter((it) => it.name)
+    .filter((it) => {
+      const hidden =
+        it.unitPrice <= 0 &&
+        /^(工事人工・施工手間|ケーブル・配管・雑材一式)$/.test(it.name);
+      return !hidden && !(it as { staffCostOnly?: boolean }).staffCostOnly;
+    });
   const lineItems = items.map(
     (it) =>
       ({

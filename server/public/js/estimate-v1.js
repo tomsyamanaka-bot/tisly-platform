@@ -32,9 +32,11 @@ import {
   readStaffLineFields,
   renderStaffMarginV1,
   setJobCostInputs,
+  isUnsetCostLine,
   staffLineCostHtml,
   summarizeJobMarginV1,
-} from "./estimate-cost-margin-v1.js?v=cost-margin-v1";
+} from "./estimate-cost-margin-v1.js?v=cost-margin-v2";
+import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v2";
 import {
   documentNasSaveSuccessMessage,
   documentNasPdfSaveSuccessMessage,
@@ -518,7 +520,10 @@ function upsertLocalTomsHistory(record) {
 }
 
 function buildLocalShareText(payload) {
-  const items = (payload.items || []).filter((it) => String(it.name || "").trim());
+  const items = (payload.items || []).filter((it) => {
+    if (it?.staffCostOnly) return false;
+    return Boolean(publicCustomerLineName(it.name));
+  });
   const lineSub = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
   const subtotal = payload.subtotal != null ? Number(payload.subtotal) : lineSub;
   const tax = payload.tax != null ? Number(payload.tax) : Math.round(subtotal * 0.1);
@@ -1904,6 +1909,7 @@ function masterPriceSourceLabel(src) {
 }
 
 function lineMasterMetricsHtml(it) {
+  if (isUnsetCostLine(it) || it?.staffCostOnly) return "";
   if (!it?.priceSource && !it?.fromAiCandidate && !(it?.costPrice > 0)) return "";
   const qty = Number(it.quantity || 0);
   const sell = Number(it.unitPrice || 0);
@@ -2167,13 +2173,24 @@ function recalcLocal() {
       currentLines[i].name = parsed.name;
       currentLines[i].memo = parsed.memo;
       currentLines[i].orderTarget = orderTarget;
-      currentLines[i].amount = Math.round(qty * price);
+      if (currentLines[i].staffCostOnly && price > 0) {
+        currentLines[i].staffCostOnly = false;
+      } else if (currentLines[i].staffCostOnly) {
+        currentLines[i].unitPrice = 0;
+        currentLines[i].amount = 0;
+      }
+      if (!currentLines[i].staffCostOnly) {
+        currentLines[i].amount = Math.round(qty * price);
+      }
       readStaffLineFields(row, currentLines[i]);
       const amtEl = row.querySelector(".line-amount-display");
       if (amtEl) amtEl.textContent = yen(currentLines[i].amount);
     }
   });
-  const lineSubtotal = currentLines.reduce((s, it) => s + (it.amount || 0), 0);
+  const lineSubtotal = currentLines.reduce(
+    (s, it) => s + (it.staffCostOnly ? 0 : it.amount || 0),
+    0
+  );
   const discount = readShuseiDiscount();
   const subtotal = Math.max(0, lineSubtotal - discount);
   const tax = Math.round(subtotal * 0.1);
@@ -3795,6 +3812,44 @@ async function init() {
       currentLines = onlyEmpty ? [line] : [...currentLines, line];
       renderLines(currentLines);
       toast("明細に追加しました");
+    },
+  });
+
+  mountLineQuoteToolsV1({
+    api,
+    toast,
+    fileToBase64: fileToUploadBase64,
+    onApply: (items, mode) => {
+      const incoming = items.map((item) => ({
+        ...newEmptyLine(),
+        ...item,
+        id: item.id || `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      }));
+      if (mode === "replace") {
+        currentLines = incoming;
+      } else {
+        const onlyEmpty =
+          currentLines.length === 1 &&
+          !String(currentLines[0]?.name || "").trim() &&
+          Number(currentLines[0]?.unitPrice || 0) === 0;
+        currentLines = onlyEmpty ? incoming : [...currentLines, ...incoming];
+      }
+      renderLines(currentLines);
+      toast(mode === "replace" ? "明細を入れ替えました" : "明細へ反映しました");
+    },
+    onAddQuick: (line) => {
+      const next = {
+        ...newEmptyLine(),
+        ...line,
+        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      };
+      const onlyEmpty =
+        currentLines.length === 1 &&
+        !String(currentLines[0]?.name || "").trim() &&
+        Number(currentLines[0]?.unitPrice || 0) === 0;
+      currentLines = onlyEmpty ? [next] : [...currentLines, next];
+      renderLines(currentLines);
+      toast("社内原価を追加しました");
     },
   });
 

@@ -70,6 +70,7 @@ import { recordPdfShareLogV1, listPdfShareLogsForProjectV1 } from "../../project
 import { getMasterV1EstimateDraft } from "../../master/master-v1-draft-estimate-store.js";
 import { summarizeMasterPreviewPricing } from "../../master/master-v1-estimate-apply-service.js";
 import { parseEstimateLinesFromImageV1 } from "../../estimate/line-image-parse-v1.js";
+import { handleLineQuoteParseV1 } from "./line-quote-cost-v1.js";
 import {
   applyTomsMasterPricesToItemsV1,
   listTomsMasterItemsV1,
@@ -239,6 +240,20 @@ estimateV1Router.post(
     }
   }
 );
+
+/**
+ * LINE見積スクショと貼り付け文から、
+ * 売価・原価・利益率の下書きを返す。
+ * 既存の写真見積APIとは別に追加する。
+ */
+estimateV1Router.post("/parse-line-quote", ...estimateV1Auth, (req, res) => {
+  handleLineQuoteParseV1(req, res).catch(() => {
+    res.status(400).json({
+      ok: false,
+      error: "解析エラーが発生しました。時間をおいて再試行してください。",
+    });
+  });
+});
 
 /** TOMS 標準単価マスター一覧 */
 estimateV1Router.get("/toms-master", ...estimateV1Auth, (req: AuthedRequest, res) => {

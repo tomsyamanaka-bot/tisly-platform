@@ -76,6 +76,14 @@ export const INTERNAL_COST_LEAK_PATTERNS: RegExp[] = [
   /costPrice/i,
   /laborUnitPrice/i,
   /subcontractUnitPrice/i,
+  /仕入原価/,
+  /原価未設定/,
+  /利益率/,
+  /粗利額/,
+  /LINE画像/,
+  /matchedMasterName/i,
+  /needsManualCost/i,
+  /staffCostOnly/i,
 ];
 
 function finiteOrZero(value: unknown): number {
