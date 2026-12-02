@@ -625,6 +625,72 @@
     }
     .delete-dialog .btn-cancel { border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; }
     .delete-dialog .btn-confirm-delete { border: none; background: #dc2626; color: #fff; }
+    .cost-master-toolbar { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.35rem 0 0.75rem; }
+    .cost-master-toolbar .btn-main { min-height: 56px; border-radius: 14px; font-size: 1rem; }
+    .staff-cost-fields {
+      margin-top: 0.55rem;
+      padding: 0.7rem;
+      border: 1px solid #1E3A8A;
+      border-radius: 14px;
+      background: #F8FAFC;
+    }
+    .staff-cost-caption { margin: 0 0 0.4rem; font-size: 0.78rem; color: #1E3A8A; font-weight: 700; }
+    .staff-cost-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+    .staff-cost-fields label, .staff-vendor-label, .margin-job-grid label {
+      display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.78rem; font-weight: 700; color: #0F172A;
+    }
+    .staff-cost-fields input, .margin-job-grid input {
+      min-height: 48px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 0.4rem 0.6rem; font-size: 1rem; background: #fff;
+    }
+    .staff-vendor-label { margin-top: 0.45rem; }
+    .internal-margin-panel {
+      margin-top: 0.75rem; padding: 0.8rem; border: 2px solid #1E3A8A; border-radius: 16px; background: #fff;
+      box-shadow: 0 8px 24px rgba(30, 58, 138, 0.08);
+    }
+    .internal-margin-panel .btn-main { min-height: 56px; border-radius: 14px; }
+    .margin-job-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin: 0.65rem 0; }
+    .margin-band { border-radius: 14px; padding: 0.75rem 0.9rem; color: #fff; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+    .margin-band-high { background: #16a34a; }
+    .margin-band-standard { background: #d97706; }
+    .margin-band-thin { background: #dc2626; }
+    .margin-band-idle { background: #1E3A8A; }
+    .margin-metrics { display: grid; gap: 0.35rem; margin-top: 0.65rem; }
+    .margin-metrics div { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid #e2e8f0; }
+    .margin-line-table { display: grid; gap: 0.4rem; margin-top: 0.4rem; }
+    .margin-line-head, .margin-line-row { display: grid; grid-template-columns: 1.4fr 0.8fr 1fr 1fr; gap: 0.35rem; font-size: 0.78rem; }
+    .margin-line-head { color: #64748b; font-weight: 700; }
+    .margin-line-row { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0.55rem; }
+    .margin-line-row.is-thin { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+    .cost-master-modal {
+      position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, 0.45);
+      display: flex; align-items: flex-end; justify-content: center;
+    }
+    .cost-master-modal.hidden { display: none; }
+    .cost-master-sheet {
+      width: min(640px, 100%); max-height: 92vh; overflow: auto; background: #fff;
+      border-radius: 18px 18px 0 0; padding: 0.9rem 0.9rem 1.2rem; box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18);
+    }
+    .cost-master-sheet h3 { margin: 0.2rem 0 0.6rem; color: #1E3A8A; }
+    .cost-master-sheet input[type="search"] {
+      width: 100%; min-height: 52px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 0.5rem 0.75rem; font-size: 1rem;
+    }
+    .cost-cat-row { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0.55rem 0; }
+    .cost-cat-chip {
+      flex: 0 0 auto; min-height: 44px; border-radius: 999px; border: 1px solid #1E3A8A;
+      background: #fff; color: #1E3A8A; font-weight: 700; padding: 0.35rem 0.8rem;
+    }
+    .cost-cat-chip.is-on { background: #1E3A8A; color: #fff; }
+    .cost-item-btn {
+      width: 100%; text-align: left; min-height: 56px; margin: 0 0 0.45rem; padding: 0.7rem 0.8rem;
+      border-radius: 14px; border: 1px solid #1E3A8A; background: #fff; color: #0F172A;
+    }
+    .cost-item-cat { display: inline-block; background: #1E3A8A; color: #fff; border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.72rem; }
+    .cost-item-name { display: block; font-weight: 800; margin-top: 0.25rem; }
+    .cost-item-maker, .cost-item-meta, .cost-item-vendor { display: block; font-size: 0.82rem; color: #334155; }
+    body.customer-zone .staff-cost-tools, body.customer-zone .cost-master-modal { display: none !important; }
+    @media print {
+      .staff-cost-tools, .cost-master-modal, .internal-margin-panel { display: none !important; }
+    }
   </style>
 </head>
 <body class="tisly-friendly field-ops-touch tisly-neon-dark">
@@ -802,6 +868,11 @@
           <p id="master-pricing-summary" class="section-hint master-pricing-summary" style="margin:0.35rem 0;"></p>
           <button type="button" class="btn-sub blue" id="btn-recalc-master-pricing">価格再計算</button>
         </div>
+        <div class="staff-cost-tools cost-master-toolbar">
+          <button type="button" class="btn-main blue" id="btn-open-cost-master">📦 原価マスターから部材を追加</button>
+          <button type="button" class="btn-main blue" id="btn-sync-cost-master">🔄 単価マスター最新同期</button>
+          <p id="cost-master-sync-status" class="section-hint" style="margin:0;"></p>
+        </div>
         <div id="line-list"></div>
         <button type="button" class="btn-sub blue" id="btn-add-line" style="margin-top:0.5rem;">＋ 項目を追加</button>
         <div class="shusei-discount-box">
@@ -821,6 +892,22 @@
           <div>消費税（10%） <span id="total-tax">¥0</span></div>
           <div class="grand-total">税込合計 <span id="total-grand">¥0</span></div>
         </div>
+        <section class="internal-margin-panel staff-cost-tools" id="internal-margin-panel">
+          <button type="button" class="btn-main blue" id="btn-toggle-margin" aria-expanded="true">📊 社内用：原価・利益率モニター</button>
+          <div id="internal-margin-body">
+            <div class="margin-job-grid">
+              <label>人工・施工原価（円）
+                <input type="number" min="0" id="job-labor-cost" inputmode="numeric" value="0" />
+              </label>
+              <label>諸経費（円）
+                <input type="number" min="0" id="job-expense-cost" inputmode="numeric" value="0" />
+              </label>
+            </div>
+            <p class="section-hint" style="margin-top:0;">明細に入れない施工費と諸経費です。行の仕入・外注・人工は資材原価に合算します。</p>
+            <div id="internal-margin-summary"></div>
+            <div id="internal-margin-lines"></div>
+          </div>
+        </section>
       </div>
 
       <label class="friendly-label">備考 <textarea id="estimate-notes" rows="3" placeholder="見積書に記載する備考"></textarea></label>
@@ -983,6 +1070,16 @@
       }, 5000);
     })();
   </script>
-  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v21"></script>
+  <div id="cost-master-modal" class="cost-master-modal staff-cost-tools hidden" role="dialog" aria-modal="true" aria-labelledby="cost-master-title">
+    <div class="cost-master-sheet">
+      <h3 id="cost-master-title">原価マスターから部材を追加</h3>
+      <p class="section-hint">品名か型番で探せます。タップすると見積の明細に足します。原価と仕入先はお客様の帳票には出ません。</p>
+      <input type="search" id="cost-master-query" placeholder="品名・型番で検索" aria-label="原価マスター検索" />
+      <div id="cost-master-categories" class="cost-cat-row"></div>
+      <div id="cost-master-results"></div>
+      <button type="button" class="btn-main blue" id="btn-close-cost-master" style="min-height:56px;border-radius:14px;">閉じる</button>
+    </div>
+  </div>
+  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v22"></script>
 </body>
 </html>

@@ -266,6 +266,8 @@ export function runMigrations(database: Database.Database): void {
   migrateTislyHomeSecurityV1(database);
   // 顧客別モジュール出し分け（追記）
   migrateCustomerEnabledModulesV1(database);
+  // 見積の人工・諸経費。既存の明細JSONは書き換えない
+  migrateEstimateJobCostColumnsV1(database);
 }
 
 /**
@@ -1286,6 +1288,30 @@ function migrateCompletionPhotosV1(database: Database.Database): void {
     {
       name: "event_remark",
       ddl: "ALTER TABLE schedule_day_notes ADD COLUMN event_remark TEXT NOT NULL DEFAULT ''",
+    },
+  ]);
+}
+
+/**
+ * 見積のまとめ人工と諸経費。
+ * 既存の明細・金額・振込先は列追加だけで残す。
+ */
+function migrateEstimateJobCostColumnsV1(database: Database.Database): void {
+  const table = database
+    .prepare(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table' AND name = 'business_estimates'`
+    )
+    .get() as { name: string } | undefined;
+  if (!table) return;
+  addColumnsIfMissing(database, "business_estimates", [
+    {
+      name: "labor_cost",
+      ddl: "ALTER TABLE business_estimates ADD COLUMN labor_cost INTEGER NOT NULL DEFAULT 0",
+    },
+    {
+      name: "expense_cost",
+      ddl: "ALTER TABLE business_estimates ADD COLUMN expense_cost INTEGER NOT NULL DEFAULT 0",
     },
   ]);
 }

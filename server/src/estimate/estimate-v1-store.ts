@@ -591,6 +591,10 @@ export function updateEstimateItemsV1(
     applyPriceRule?: boolean;
     forceOverwriteManualLines?: boolean;
     priceRule?: { ruleName: string; costMultiplier?: number | null; laborMultiplier?: number | null };
+    /** 明細に載せない人工。未指定なら保存済みを残す */
+    laborCost?: number;
+    /** 明細に載せない諸経費。未指定なら保存済みを残す */
+    expenseCost?: number;
   }
 ): { estimate: Estimate; totals: EstimateTotalsV1 } {
   const project = getBusinessProject(businessProjectId);
@@ -615,7 +619,19 @@ export function updateEstimateItemsV1(
     opts?.shuseiDiscountMemo !== undefined
       ? opts.shuseiDiscountMemo
       : (existing?.shuseiDiscountMemo ?? "");
-  const totals = calcTotals(normalized, { shuseiDiscount });
+  const laborCost =
+    opts?.laborCost !== undefined && Number.isFinite(opts.laborCost)
+      ? Math.max(0, Math.round(opts.laborCost))
+      : (existing?.laborCost ?? 0);
+  const expenseCost =
+    opts?.expenseCost !== undefined && Number.isFinite(opts.expenseCost)
+      ? Math.max(0, Math.round(opts.expenseCost))
+      : (existing?.expenseCost ?? 0);
+  const totals = calcTotals(normalized, {
+    shuseiDiscount,
+    laborCost,
+    expenseCost,
+  });
   const now = new Date().toISOString();
   if (opts?.priceRule?.ruleName) {
     persistEstimatePriceRule(project.estimateId, opts.priceRule);
@@ -626,6 +642,7 @@ export function updateEstimateItemsV1(
         items_json = ?, subtotal = ?, tax = ?, total = ?,
         internal_cost = ?, gross_profit = ?, gross_profit_rate = ?,
         shusei_discount_amount = ?, shusei_discount_memo = ?,
+        labor_cost = ?, expense_cost = ?,
         pdf_path = NULL, updated_at = ?
        WHERE id = ?`
     )
@@ -639,6 +656,8 @@ export function updateEstimateItemsV1(
       totals.grossProfitRate,
       totals.shuseiDiscount,
       shuseiDiscountMemo,
+      laborCost,
+      expenseCost,
       now,
       project.estimateId
     );

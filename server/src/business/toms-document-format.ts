@@ -3,6 +3,10 @@
 import { getDatabase } from "../db/database.js";
 import { resolveCityCodeForDocNo } from "../projects/project-id-v1.js";
 import type { BusinessProject, Estimate, EstimateLineItem } from "./business-types.js";
+import {
+  filterCustomerFacingLineDescription,
+  filterInternalNotesFromCustomerPdf,
+} from "./customer-price-rules.js";
 import { getTomsCompanyInfo } from "./pdf/company.js";
 
 export interface TomsEstimateHeader {
@@ -294,7 +298,7 @@ export function itemsToTomsLines(items: EstimateLineItem[]): TomsEstimateLine[] 
     .filter((item) => !isEmptyLineItem(item))
     .map((item, i) => ({
       lineNo: i + 1,
-      description: lineDescription(item),
+      description: filterCustomerFacingLineDescription(lineDescription(item)),
       quantity: item.quantity,
       unit: (item.unit ?? "").trim(),
       unitPrice: item.unitPrice,
@@ -403,7 +407,7 @@ export function buildTomsEstimateDocument(
     tax: estimate.tax,
     total: estimate.total,
     priceRule: opts?.priceRule ?? null,
-    notes: opts?.notes ?? project.surveyMemo ?? "",
+    notes: filterInternalNotesFromCustomerPdf(opts?.notes ?? project.surveyMemo ?? ""),
     photosIncluded: opts?.photosIncluded === true,
     generatedAt: new Date().toISOString(),
   };

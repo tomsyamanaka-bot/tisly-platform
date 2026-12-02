@@ -551,6 +551,8 @@ function rowToEstimate(r: Record<string, unknown>): Estimate {
     internalCost: Number(r.internal_cost),
     grossProfit: Number(r.gross_profit),
     grossProfitRate: Number(r.gross_profit_rate),
+    laborCost: Number(r.labor_cost ?? 0),
+    expenseCost: Number(r.expense_cost ?? 0),
     pdfPath: r.pdf_path != null ? String(r.pdf_path) : null,
     header: parseEstimateHeaderJson(headerRaw),
     createdAt: String(r.created_at),

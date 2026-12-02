@@ -26,6 +26,16 @@ import {
   parseEstimateSpeechLinesV1,
 } from "./tisly-voice-input-v1.js";
 import {
+  mountEstimateCostToolsV1,
+  publicCustomerLineName,
+  readJobCostInputs,
+  readStaffLineFields,
+  renderStaffMarginV1,
+  setJobCostInputs,
+  staffLineCostHtml,
+  summarizeJobMarginV1,
+} from "./estimate-cost-margin-v1.js?v=cost-margin-v1";
+import {
   documentNasSaveSuccessMessage,
   documentNasPdfSaveSuccessMessage,
   documentNasPdfSavePendingMessage,
@@ -74,7 +84,7 @@ const COMPLETION_TITLE_SAVE_OK = "タイトルを保存しました";
 const MAX_COMPLETION_PHOTOS = 30;
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif)$/i;
 const COMPLETION_PHOTO_FAIL_MSG = "写真の形式か容量で失敗しました。別の写真で試してください";
-export const ESTIMATE_UI_VERSION = "estimate-ui-v20";
+export const ESTIMATE_UI_VERSION = "estimate-ui-v22";
 /** 一覧・初期化のタイムアウト（短めにして無限ローディングを防ぐ） */
 const INIT_LOAD_TIMEOUT_MS = 12_000;
 const BOOTSTRAP_WATCHDOG_MS = 10_000;
@@ -326,6 +336,17 @@ function newEmptyLine() {
 }
 
 /**
+ * 写真解析が品名やメモへ付けた内部タグを、保存前に取り除く。
+ * お客様へ出す見積明細に、解析ラベルの文言は残さない。
+ */
+function stripEstimateParseTags(value) {
+  return String(value || "")
+    .replace(/\[LINE画像解析\]/gi, "")
+    .replace(/\[写真見積解析\]/gi, "")
+    .trim();
+}
+
+/**
  * 写真解析結果を既存明細の末尾へ追記。
  * 空の仮行だけなら置き換え、それ以外は append。
  * 品名タグ・固定メモは付けない。
@@ -338,15 +359,9 @@ function appendParsedEstimateItems(items) {
     quantity: Number(it.quantity) || 1,
     unitPrice: Number(it.unitPrice) || 0,
     amount: Math.round((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)),
-    name: String(it.name || "")
-      .replace(/\[LINE画像解析\]/gi, "")
-      .replace(/\[写真見積解析\]/gi, "")
-      .trim(),
+    name: stripEstimateParseTags(it.name),
     unit: String(it.unit || "式"),
-    memo: String(it.memo || "")
-      .replace(/\[LINE画像解析\]/gi, "")
-      .replace(/\[写真見積解析\]/gi, "")
-      .trim(),
+    memo: stripEstimateParseTags(it.memo),
     fromAiCandidate: true,
   })).filter((it) => it.name);
 
@@ -518,7 +533,7 @@ function buildLocalShareText(payload) {
     "■明細",
     ...items.map(
       (it, i) =>
-        `${i + 1}. ${it.name} ${it.quantity}${it.unit || "式"} × ¥${Number(it.unitPrice || 0).toLocaleString("ja-JP")} = ¥${Number(it.amount || 0).toLocaleString("ja-JP")}`
+        `${i + 1}. ${publicCustomerLineName(it.name)} ${it.quantity}${it.unit || "式"} × ¥${Number(it.unitPrice || 0).toLocaleString("ja-JP")} = ¥${Number(it.amount || 0).toLocaleString("ja-JP")}`
     ),
     "",
     `小計: ¥${subtotal.toLocaleString("ja-JP")}`,
@@ -1027,6 +1042,8 @@ function saveLocalDraftFromCurrentState() {
     items: currentLines,
     shuseiDiscount: readShuseiDiscount(),
     shuseiDiscountMemo: $("shusei-discount-memo")?.value?.trim() ?? "",
+    laborCost: readJobCostInputs().laborCost,
+    expenseCost: readJobCostInputs().expenseCost,
   };
   if (hasInvoice) {
     draft.invoice = {
@@ -2030,7 +2047,7 @@ async function onPendingClick(node) {
 }
 
 function bindLineInputs() {
-  $("line-list").querySelectorAll(".qty-input, .price-input, .desc-input, .order-target-input").forEach((inp) => {
+  $("line-list").querySelectorAll(".qty-input, .price-input, .desc-input, .order-target-input, .cost-input, .subcontract-input, .labor-unit-input, .unit-input, .vendor-input").forEach((inp) => {
     inp.addEventListener("input", () => recalcLocal());
     inp.addEventListener("change", () => recalcLocal());
   });
@@ -2118,6 +2135,7 @@ function renderLines(items) {
       </div>
       <label class="line-order-target"><input type="checkbox" class="order-target-input" data-idx="${i}" ${it.orderTarget ? "checked" : ""} /> 発注対象</label>
       ${lineMasterMetricsHtml(it)}
+      ${staffLineCostHtml(it, i)}
       <div class="line-actions">
         <button type="button" data-action="up" data-idx="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
         <button type="button" data-action="down" data-idx="${i}" ${i === currentLines.length - 1 ? "disabled" : ""}>↓</button>
@@ -2150,6 +2168,7 @@ function recalcLocal() {
       currentLines[i].memo = parsed.memo;
       currentLines[i].orderTarget = orderTarget;
       currentLines[i].amount = Math.round(qty * price);
+      readStaffLineFields(row, currentLines[i]);
       const amtEl = row.querySelector(".line-amount-display");
       if (amtEl) amtEl.textContent = yen(currentLines[i].amount);
     }
@@ -2167,12 +2186,22 @@ function recalcLocal() {
   $("total-sub").textContent = yen(subtotal);
   $("total-tax").textContent = yen(tax);
   $("total-grand").textContent = yen(total);
+  const jobCost = readJobCostInputs();
+  renderStaffMarginV1(
+    summarizeJobMarginV1({
+      lines: currentLines,
+      discount,
+      jobLabor: jobCost.laborCost,
+      jobExpense: jobCost.expenseCost,
+    })
+  );
   renderShuseiPreview();
   if (currentPriceRule) renderPriceRuleSummary(readSelectedPriceRule(), { shuseiDiscount: discount });
 }
 
 function updateTotalsFromEstimate(est) {
   if (!est) return;
+  setJobCostInputs(est);
   if ($("shusei-discount")) $("shusei-discount").value = String(est.shuseiDiscount ?? 0);
   if ($("shusei-discount-memo")) $("shusei-discount-memo").value = est.shuseiDiscountMemo ?? "";
   recalcLocal();
@@ -2777,6 +2806,8 @@ async function patchItems(body) {
         items: body.items || currentLines,
         shuseiDiscount: body.shuseiDiscount ?? 0,
         shuseiDiscountMemo: body.shuseiDiscountMemo ?? "",
+        laborCost: body.laborCost ?? draft.estimate?.laborCost ?? 0,
+        expenseCost: body.expenseCost ?? draft.estimate?.expenseCost ?? 0,
       };
       draft.estimateNotes = body.notes ?? draft.estimateNotes ?? "";
       draft.updatedAt = new Date().toISOString();
@@ -3513,6 +3544,8 @@ async function saveItems() {
     notes: $("estimate-notes").value.trim(),
     shuseiDiscount: readShuseiDiscount(),
     shuseiDiscountMemo: $("shusei-discount-memo")?.value.trim() ?? "",
+    laborCost: readJobCostInputs().laborCost,
+    expenseCost: readJobCostInputs().expenseCost,
     priceRule: readSelectedPriceRule(),
   });
   scheduleDocumentsStatusRefresh();
@@ -3748,6 +3781,21 @@ async function init() {
   $("btn-add-line").addEventListener("click", () => {
     currentLines.push(newEmptyLine());
     renderLines(currentLines);
+  });
+
+  mountEstimateCostToolsV1({
+    getToken: getCustomerToken,
+    toast,
+    onRecalc: () => recalcLocal(),
+    onAddLine: (line) => {
+      const onlyEmpty =
+        currentLines.length === 1 &&
+        !String(currentLines[0]?.name || "").trim() &&
+        Number(currentLines[0]?.unitPrice || 0) === 0;
+      currentLines = onlyEmpty ? [line] : [...currentLines, line];
+      renderLines(currentLines);
+      toast("明細に追加しました");
+    },
   });
 
   $("shusei-discount")?.addEventListener("input", () => recalcLocal());
@@ -4008,7 +4056,19 @@ async function init() {
 
   $("btn-toms-download").addEventListener("click", async () => {
     if (!lastTomsData) return;
-    const text = JSON.stringify(lastTomsData, null, 2);
+    const text = JSON.stringify(
+      {
+        header: lastTomsData.header,
+        total: lastTomsData.total,
+        subtotal: lastTomsData.subtotal,
+        tax: lastTomsData.tax,
+        lines: lastTomsData.lines,
+        notes: lastTomsData.notes,
+        company: lastTomsData.company,
+      },
+      null,
+      2
+    );
     try {
       await navigator.clipboard.writeText(text);
       toast("コピーしました");

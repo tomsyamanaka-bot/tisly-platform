@@ -177,6 +177,16 @@ export interface EstimateLineItem {
   unitPrice: number;
   amount: number;
   costPrice?: number;
+  /** 社内のみ。外注費の単価。帳票には出さない */
+  subcontractUnitPrice?: number;
+  /** 社内のみ。行の人工原価。帳票には出さない */
+  laborUnitPrice?: number;
+  /** 社内のみ。推奨仕入先。帳票には出さない */
+  recommendedVendor?: string;
+  /** 品名とは別に控えるメーカー型番 */
+  maker?: string;
+  /** 原価マスターの行番号。帳票には出さない */
+  costMasterNo?: string;
   memo?: string;
   fromAiCandidate?: boolean;
   /** マスター連携時の価格根拠 */
@@ -205,6 +215,10 @@ export interface Estimate {
   internalCost: number;
   grossProfit: number;
   grossProfitRate: number;
+  /** 社内のみ。明細に載せない人工・施工費 */
+  laborCost?: number;
+  /** 社内のみ。明細に載せない諸経費 */
+  expenseCost?: number;
   pdfPath: string | null;
   header?: import("./toms-document-format.js").TomsEstimateHeader | null;
   createdAt: string;

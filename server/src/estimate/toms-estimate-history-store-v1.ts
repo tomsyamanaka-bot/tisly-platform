@@ -6,6 +6,7 @@
 import { v4 as uuid } from "uuid";
 import { getDatabase } from "../db/database.js";
 import type { EstimateLineItem } from "../business/business-types.js";
+import { filterCustomerFacingLineDescription } from "../business/customer-price-rules.js";
 import { calcTotals } from "../business/estimate-math.js";
 
 export const TOMS_ESTIMATE_HISTORY_V1_SCHEMA = 1 as const;
@@ -236,7 +237,12 @@ export function buildTomsEstimateLineShareTextV1(input: {
   tax?: number;
   total?: number;
 }): string {
-  const items = normalizeHistoryItemsV1(input.items || []);
+  const items = normalizeHistoryItemsV1(input.items || [])
+    .map((it) => ({
+      ...it,
+      name: filterCustomerFacingLineDescription(it.name).replace(/\n/g, " ").trim(),
+    }))
+    .filter((it) => it.name);
   const lineItems = items.map(
     (it) =>
       ({

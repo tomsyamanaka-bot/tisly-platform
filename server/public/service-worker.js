@@ -13,11 +13,12 @@
 // 振込先の枠を白地と紺で残す。v2613。
 // 社内の顧客ログイン再発行は v2615。
 // 一覧をモーダルへ畳んだのは v2616。
+// 見積の社内原価モニター。帳票には出さない。v2632。
 // 画面の死活は11分未満を正常にする。v2631。
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2631-heartbeat-11m";
+const SW_VERSION = "tisly-pwa-v2632-cost-margin";
 /* tisly-pwa-v2623-ota-single-site */
 /* tisly-pwa-v2622-shelly-every-site */
 /* tisly-pwa-v2620-chatter-protect */
@@ -99,7 +100,7 @@ const SW_VERSION = "tisly-pwa-v2631-heartbeat-11m";
  * tisly-pwa-fieldops-v2489-outer-100v-light-label */
 const OFFLINE_CACHE = "tisly-pwa-shell-v2588-customer-site-fixed";
 const PRIORITY_CACHE = "tisly-pwa-priority-v2588-customer-site-fixed";
-const FIELD_OPS_CACHE = "tisly-pwa-fieldops-v2577-staff-mute-by-site";
+const FIELD_OPS_CACHE = "tisly-pwa-fieldops-v2632-cost-margin";
 const STAFF_FOCUS_CACHE = "tisly-staff-notify-focus";
 /* お客様ゾーンの互換トークン
  * customer-cache-v1.js / route-health.js が
@@ -623,6 +624,7 @@ function shouldBypassHttpCache(pathname) {
     pathname === "/js/pdf-share-v1.js" ||
     pathname === "/js/document-viewer-v1.js" ||
     pathname === "/js/estimate-v1.js" ||
+    pathname === "/js/estimate-cost-margin-v1.js" ||
     pathname === "/js/projects-v1.js" ||
     pathname === "/js/project-mgmt-detail-v1.js" ||
     pathname === "/js/survey-pdf-actions-v1.js"

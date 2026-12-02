@@ -212,7 +212,9 @@ describe("顧客別単価ルール v1.2", () => {
     assert.ok(body.includes("端数調整"));
     assert.ok(body.includes("税込合計"));
     assert.ok(body.includes("小計"));
-    assert.ok(body.includes("税率内訳"));
+    // 見積は1枚に収めるため、税率内訳表は出さない。
+    // 消費税の行は合計表に残す。請求書側で内訳を出す。
+    assert.ok(!body.includes("税率内訳"));
     assert.ok(body.includes("消費税"));
     assert.ok(!body.includes(CUSTOMER_PDF_PRICE_RULE_NOTE));
     assert.ok(!body.includes("× 2.2"));

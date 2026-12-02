@@ -1,7 +1,6 @@
 import type { EstimateLineItem, PricingItem } from "./business-types.js";
+import { calcJobMarginV1 } from "./internal-margin-v1.js";
 import { v4 as uuid } from "uuid";
-
-const TAX_RATE = 0.1;
 
 export function lineAmount(quantity: number, unitPrice: number): number {
   return Math.round(quantity * unitPrice);
@@ -9,6 +8,10 @@ export function lineAmount(quantity: number, unitPrice: number): number {
 
 export interface CalcTotalsOptions {
   shuseiDiscount?: number;
+  /** 明細に載せない人工・施工費 */
+  laborCost?: number;
+  /** 明細に載せない諸経費 */
+  expenseCost?: number;
 }
 
 export function calcTotals(
@@ -24,27 +27,34 @@ export function calcTotals(
   grossProfit: number;
   grossProfitRate: number;
 } {
-  const lineSubtotal = items.reduce((s, i) => s + i.amount, 0);
-  const shuseiDiscount = Math.max(0, Math.round(opts?.shuseiDiscount ?? 0));
-  const subtotal = Math.max(0, lineSubtotal - shuseiDiscount);
-  const tax = Math.round(subtotal * TAX_RATE);
-  const total = subtotal + tax;
-  const internalCost = items.reduce(
-    (s, i) => s + Math.round((i.costPrice ?? 0) * i.quantity),
-    0
-  );
-  const grossProfit = subtotal - internalCost;
-  const grossProfitRate = subtotal > 0 ? Math.round((grossProfit / subtotal) * 1000) / 10 : 0;
+  const margin = calcJobMarginV1({
+    items,
+    shuseiDiscount: opts?.shuseiDiscount,
+    laborCost: opts?.laborCost,
+    expenseCost: opts?.expenseCost,
+  });
   return {
-    lineSubtotal,
-    shuseiDiscount,
-    subtotal,
-    tax,
-    total,
-    internalCost,
-    grossProfit,
-    grossProfitRate,
+    lineSubtotal: margin.lineSubtotal,
+    shuseiDiscount: margin.shuseiDiscount,
+    subtotal: margin.quoteExTax,
+    tax: margin.tax,
+    total: margin.quoteInTax,
+    internalCost: margin.totalJobCost,
+    grossProfit: margin.grossProfit,
+    grossProfitRate: margin.grossProfitRate,
   };
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  if (value == null || value === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function optionalText(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  const text = String(value).trim();
+  return text || undefined;
 }
 
 export function normalizeLineItems(
@@ -62,8 +72,14 @@ export function normalizeLineItems(
       unitPrice,
       amount: r.amount ?? lineAmount(qty, unitPrice),
       costPrice: r.costPrice != null ? Number(r.costPrice) : undefined,
+      subcontractUnitPrice: optionalNumber(r.subcontractUnitPrice),
+      laborUnitPrice: optionalNumber(r.laborUnitPrice),
+      recommendedVendor: optionalText(r.recommendedVendor),
+      maker: optionalText(r.maker),
+      costMasterNo: optionalText(r.costMasterNo),
       memo: r.memo,
       fromAiCandidate: r.fromAiCandidate,
+      priceSource: optionalText(r.priceSource),
       orderTarget: r.orderTarget === true,
     };
   });

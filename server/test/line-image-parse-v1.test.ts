@@ -350,7 +350,7 @@ describe("line-image-parse-v1 API + UI", () => {
     assert.match(js.text, /appendParsedEstimateItems/);
     assert.match(js.text, /parseLineImageAndAppend/);
     assert.match(js.text, /parse-line-image/);
-    assert.match(js.text, /estimate-ui-v20/);
+    assert.match(js.text, /estimate-ui-v22/);
     assert.match(js.text, /60_000/);
     assert.match(js.text, /stripEstimateParseTags/);
     assert.doesNotMatch(js.text, /memo: it\.memo \|\| "\[写真見積解析\]"/);

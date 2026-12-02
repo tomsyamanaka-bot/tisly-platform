@@ -192,9 +192,15 @@ function renderLineItemsTable(lines: TomsV2LineItem[], fillerCount: number): str
 
 function renderTotalsGrid(input: TomsV2TotalsInput): string {
   const discount = input.shuseiDiscount ?? 0;
+  // お客様提出の帳票では、値引き行の見出しを
+  // 「出精値引き」と表記する。原価はここへ出さない。
+  const discountLabel = "出精値引き";
+  const discountMemo = input.shuseiDiscountMemo?.trim()
+    ? `（${escapeHtml(input.shuseiDiscountMemo.trim())}）`
+    : "";
   const discountRow =
     discount > 0
-      ? `<tr><th>出精値引${input.shuseiDiscountMemo?.trim() ? `（${escapeHtml(input.shuseiDiscountMemo.trim())}）` : ""}</th><td class="num">-${discount.toLocaleString("ja-JP")}</td></tr>`
+      ? `<tr><th>${discountLabel}${discountMemo}</th><td class="num">-${discount.toLocaleString("ja-JP")}</td></tr>`
       : "";
   return `<table class="toms-v2-totals">
 ${discountRow}
@@ -307,15 +313,18 @@ body {
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .toms-v2-page {
   width: ${TOMS_V2_FRAME_WIDTH_MM}mm;
-  min-height: ${TOMS_V2_FRAME_HEIGHT_MM}mm;
+  max-width: 100%;
+  height: ${TOMS_V2_FRAME_HEIGHT_MM}mm;
+  min-height: 0;
   max-height: ${TOMS_V2_FRAME_HEIGHT_MM}mm;
-  margin: 0 auto;
+  margin: 0;
   page-break-after: always;
   page-break-inside: avoid;
   break-inside: avoid;
   position: relative;
   padding-bottom: 0;
   overflow: hidden;
+  transform: none;
 }
 .toms-v2-page:last-child { page-break-after: auto; }
 .toms-v2-frame {
@@ -595,20 +604,45 @@ body {
   background: #fff;
 }
 @media print {
-  body { padding: 0; margin: 0; }
+  html, body {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    transform: none !important;
+    zoom: 1 !important;
+  }
   .toms-v2-page {
-    width: ${TOMS_V2_FRAME_WIDTH_MM}mm;
-    max-height: ${TOMS_V2_FRAME_HEIGHT_MM}mm;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: ${TOMS_V2_FRAME_HEIGHT_MM}mm !important;
+    min-height: 0 !important;
+    max-height: ${TOMS_V2_FRAME_HEIGHT_MM}mm !important;
+    margin: 0 !important;
+    transform: none !important;
+    zoom: 1 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    overflow: hidden;
+  }
+  .toms-v2-frame {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    transform: none !important;
+    zoom: 1 !important;
     page-break-inside: avoid;
     break-inside: avoid;
   }
-  .toms-v2-frame { page-break-inside: avoid; break-inside: avoid; }
   .toms-v2-items thead { display: table-header-group; }
+  .toms-v2-items th, .toms-v2-items td { padding: 0.25mm 0.7mm; }
   .toms-v2-items tbody tr { page-break-inside: avoid; break-inside: avoid; }
-  .toms-v2-bottom, .toms-v2-notes, .toms-v2-page-num {
+  .toms-v2-bottom, .toms-v2-notes, .toms-v2-page-num, .toms-v2-header, .toms-v2-amount-wrap {
     page-break-inside: avoid;
     break-inside: avoid;
     page-break-before: avoid;
+    transform: none !important;
   }
 }
 `;

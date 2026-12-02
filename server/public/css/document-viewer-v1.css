@@ -687,26 +687,118 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html,
+  body.doc-viewer-body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    transform: none !important;
+    zoom: 1 !important;
+  }
+
   .doc-viewer-header,
+  .doc-header-actions,
   .doc-fixed-total,
   .doc-lightbox,
   .doc-pdf-chrome,
   .receipt-mode-bar,
-  #toast {
+  .tisly-practical-topbar,
+  .tisly-practical-bottomnav,
+  #toast,
+  #btn-print,
+  #btn-pdf,
+  #btn-save,
+  #btn-back,
+  #btn-regenerate,
+  .doc-copy-btn {
     display: none !important;
   }
 
+  .doc-preview-mode .doc-viewer-main,
+  .doc-pdf-view-mode .doc-viewer-main,
   .doc-viewer-main {
-    margin-top: 0;
-    padding: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    transform: none !important;
+    zoom: 1 !important;
   }
 
+  #doc-mobile,
   .doc-mobile {
-    display: block !important;
+    display: flex !important;
+    flex-direction: column;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 276mm;
+    margin: 0 !important;
+    gap: 1.5mm;
+    transform: none !important;
+    zoom: 1 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 
-  .doc-desktop {
+  .doc-desktop,
+  #doc-desktop,
+  .doc-pdf-frame {
     display: none !important;
+  }
+
+  .doc-hero-card,
+  .doc-meta-card,
+  .doc-line-card,
+  .doc-totals-card,
+  .doc-bank-card {
+    box-shadow: none !important;
+    transform: none !important;
+    zoom: 1 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .doc-hero-card,
+  .doc-meta-card,
+  .doc-totals-card,
+  .doc-bank-card {
+    padding: 2mm 3mm;
+  }
+
+  .doc-hero-label {
+    font-size: 9pt;
+    margin-bottom: 1mm;
+  }
+
+  .doc-hero-amount {
+    font-size: 16pt;
+  }
+
+  .doc-line-card {
+    padding: 1.5mm 3mm;
+  }
+
+  .doc-line-name {
+    font-size: 9pt;
+    margin-bottom: 1mm;
+  }
+
+  .doc-line-grid {
+    gap: 1mm;
+    font-size: 8pt;
+  }
+
+  .doc-line-amount {
+    margin-top: 1mm;
+    font-size: 10pt;
   }
 }
 

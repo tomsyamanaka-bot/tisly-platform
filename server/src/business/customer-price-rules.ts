@@ -2,6 +2,7 @@ import { v4 as uuid } from "uuid";
 import { getDatabase } from "../db/database.js";
 import type { CustomerPriceRuleSummary, EstimateLineItem } from "./business-types.js";
 import { lineAmount } from "./estimate-math.js";
+import { INTERNAL_COST_LEAK_PATTERNS } from "./internal-margin-v1.js";
 
 export interface CustomerPriceRule {
   id: string;
@@ -199,6 +200,7 @@ const INTERNAL_CUSTOMER_NOTE_PATTERNS = [
   /\bdebug\b/i,
   /現調メモ:/,
   /案件番号:/,
+  ...INTERNAL_COST_LEAK_PATTERNS,
 ];
 
 export function filterInternalNotesFromCustomerPdf(notes: string | null | undefined): string {

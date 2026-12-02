@@ -555,6 +555,8 @@ estimateV1Router.patch("/projects/:id/items", ...estimateV1Auth, (req: AuthedReq
     applyPriceRule?: boolean;
     forceOverwriteManualLines?: boolean;
     priceRule?: { ruleName: string; costMultiplier?: number | null; laborMultiplier?: number | null };
+    laborCost?: number;
+    expenseCost?: number;
   };
   if (!Array.isArray(body.items)) {
     res.status(400).json({ error: "items array required" });
@@ -568,6 +570,8 @@ estimateV1Router.patch("/projects/:id/items", ...estimateV1Auth, (req: AuthedReq
       applyPriceRule: body.applyPriceRule === true,
       forceOverwriteManualLines: body.forceOverwriteManualLines === true,
       priceRule: body.priceRule,
+      laborCost: body.laborCost != null ? Number(body.laborCost) : undefined,
+      expenseCost: body.expenseCost != null ? Number(body.expenseCost) : undefined,
     });
     res.json(result);
   } catch (e) {

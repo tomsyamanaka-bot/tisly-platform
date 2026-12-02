@@ -76,7 +76,9 @@ function buildEstimate(itemCount: number) {
 describe("見積書 PDF 1ページ最適化", () => {
   it("HTML は余白・行高・改ページ回避を含む", () => {
     const html = renderEstimateHtml(project as any, buildEstimate(12) as any);
-    assert.match(html, /margin:\s*5mm/);
+    assert.match(html, /@page \{ size: A4 portrait; margin:\s*10mm; \}/);
+    assert.match(html, /width:\s*100%\s*!important/);
+    assert.match(html, /transform:\s*none\s*!important/);
     assert.match(html, /height:\s*5\.5mm/);
     assert.match(html, /page-break-inside:\s*avoid/);
     assert.match(html, /Page 1 \/ 1/);

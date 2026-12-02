@@ -103,7 +103,7 @@ describe("見積→領収書モード HTML/PDF", () => {
     const html = renderEstimateHtml(project as any, buildEstimate(8) as any, {
       mode: "receipt",
     });
-    assert.match(html, /max-height:\s*287mm/);
+    assert.match(html, /max-height:\s*276mm/);
     assert.match(html, /page-break-inside:\s*avoid/);
     assert.match(html, /Page 1 \/ 1/);
     assert.equal((html.match(/class="toms-v2-page"/g) || []).length, 1);
