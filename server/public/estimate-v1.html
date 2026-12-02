@@ -943,6 +943,7 @@
           <button type="button" class="btn-sub blue" id="btn-recalc-master-pricing">価格再計算</button>
         </div>
         <div class="staff-cost-tools cost-master-toolbar">
+          <button type="button" class="btn-main blue" id="btn-abbr-paste-lines" style="min-height:56px;border-radius:14px;background:#1E3A8A;">📝 現調メモ・略語テキストから一括追加</button>
           <button type="button" class="btn-main blue" id="btn-open-cost-master">📦 原価マスターから部材を追加</button>
           <button type="button" class="btn-main blue" id="btn-sync-cost-master">🔄 単価マスター最新同期</button>
           <button type="button" class="btn-main blue" id="btn-match-current-lines">🔍 現在の明細を原価マスターと自動照合</button>
@@ -1180,6 +1181,16 @@
       <button type="button" class="btn-main blue" id="btn-close-line-quote">閉じる</button>
     </div>
   </div>
-  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v23"></script>
+  <div id="abbr-paste-modal" class="cost-master-modal staff-cost-tools hidden" role="dialog" aria-modal="true" aria-labelledby="abbr-paste-title">
+    <div class="cost-master-sheet">
+      <h3 id="abbr-paste-title">現調メモから明細を追加</h3>
+      <p class="section-hint">略語のまま貼り付けできます。正式名称へ変えて、いまの明細の末尾へ足します。</p>
+      <textarea id="abbr-paste-text" rows="6" placeholder="カメラ3台、レコーダー、配管15m" aria-label="現調メモ"></textarea>
+      <p id="abbr-paste-preview" class="section-hint" aria-live="polite"></p>
+      <button type="button" class="btn-main blue" id="btn-abbr-paste-apply" style="min-height:56px;border-radius:14px;">一括変換して明細へ追加</button>
+      <button type="button" class="btn-main blue" id="btn-abbr-paste-close" style="min-height:56px;border-radius:14px;">閉じる</button>
+    </div>
+  </div>
+  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v24"></script>
 </body>
 </html>

@@ -2422,6 +2422,10 @@ Keep Rising の実機だけに、日本時間の評価、起動 2 秒待ち、�
 
 Shelly の5秒再起動は Cloud API v2 の `/v2/devices/api/set/switch` へ、`on: false` と `toggle_after: 5` を送る。旧 `/device/relay/control` は使わない。本体側は復電時オン、自動オン5秒、自動オフはオフ。サーバURIと認証キーはアカウント内で共通、デバイスIDだけ物件ごとに分ける。認証キーは再発行しない。お客様の `/customer` には出さない。実機の Python、目標版、OTA 予約は動かしていない。
 
+## 現調略語辞書（2026-12-02 追記）
+
+社内の現調メモは、登録した略語を正式名称と数量へ一括で変える。数量が無いときは 1 と標準単位。辞書は `data/survey-abbreviations/dictionary-v1.json` に足すだけで、既存の現調・見積・原価は消さない。見積明細へは品名・数量・単位だけ渡し、空の仕入原価だけ原価マスターと照合する。辞書と原価と仕入先は `/app` の現調・見積だけ。お客様の `/customer` と PDF には出さない。サービスワーカーは `tisly-pwa-v2636-survey-abbr`。
+
 
 
 

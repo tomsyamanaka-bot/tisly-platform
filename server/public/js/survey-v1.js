@@ -8,6 +8,7 @@ import { navigatePracticalReturn, navigateTo } from "./tisly-return-nav-v1.js";
 import { getDefaultNavFallbackV1, navigateBackOne } from "./tisly-navigation-stack-v1.js";
 import { friendlyHttpError, renderFriendlyErrorHtml } from "./tisly-friendly-errors.js";
 import { mountVoiceInputButtonV1 } from "./tisly-voice-input-v1.js";
+import { mountSurveyAbbreviationToolsV1 } from "./survey-abbreviation-client-v1.js?v=survey-abbr-v1";
 import {
   openSpecificationPreview,
   regenerateSpecificationPdf,
@@ -61,6 +62,7 @@ let selectedMaterialCategory = "camera";
 
 const API = "/api/survey/v1";
 let currentProjectId = null;
+let currentDetailProject = null;
 let currentSiteId = null;
 let currentCustomerId = null;
 let linkedBusinessProjectId = null;
@@ -651,6 +653,7 @@ async function openDetail(projectId) {
   showView("detail");
   try {
     const p = await api(`/projects/${projectId}`);
+    currentDetailProject = p;
     currentSiteId = p.siteId || p.projectId || null;
     currentCustomerId = p.customerId || p.customerCode || null;
     $("detail-name").textContent = p.siteName || p.customerName;
@@ -1479,6 +1482,29 @@ async function init() {
   renderMaterialPicker();
   renderWorkTypeGrid("form-work-types", []);
   loadWorkTemplates().then((tpls) => renderTemplateList("form-work-templates", tpls)).catch(console.error);
+
+  mountSurveyAbbreviationToolsV1({
+    getToken: getCustomerToken,
+    getMemo: () => $("detail-memo")?.value || "",
+    setMemo: (text) => {
+      const memo = $("detail-memo");
+      if (memo) memo.value = text;
+    },
+    persistMemo: () => saveProjectNotesFromDetail({ quiet: true }),
+    toast,
+    getHandoff: () => {
+      const project = currentDetailProject || {};
+      const siteName = String(project.siteName || "").trim();
+      const customerName = String(project.customerName || "").trim();
+      return {
+        addressee: customerName || siteName || "お客様",
+        subject: siteName ? `${siteName}の工事` : "現調部材見積",
+        workLocation: String(project.address || siteName || ""),
+        staffName: String(project.assignee || ""),
+      };
+    },
+    navigate: (url) => navigateTo(url),
+  });
 
   const memoMount = $("survey-voice-memo-mount");
   if (memoMount) {

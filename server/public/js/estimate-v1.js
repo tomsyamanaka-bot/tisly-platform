@@ -38,6 +38,10 @@ import {
 } from "./estimate-cost-margin-v1.js?v=cost-margin-v3";
 import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v3";
 import {
+  mountEstimateAbbreviationPasteV1,
+  SURVEY_ABBR_ESTIMATE_KEY,
+} from "./survey-abbreviation-client-v1.js?v=survey-abbr-v1";
+import {
   documentNasSaveSuccessMessage,
   documentNasPdfSaveSuccessMessage,
   documentNasPdfSavePendingMessage,
@@ -381,6 +385,115 @@ function appendParsedEstimateItems(items) {
   }
   renderLines(currentLines);
   return incoming.length;
+}
+
+/**
+ * 略語変換の明細を末尾へ足す。
+ * 空の仮行だけなら置き換え、入力済みは残す。
+ * 照合用の語は品名には混ぜない。
+ */
+function appendAbbreviationEstimateLines(lines) {
+  const incoming = (lines || [])
+    .map((line) => ({
+      ...newEmptyLine(),
+      name: String(line.name || "").trim(),
+      quantity: Number(line.quantity) > 0 ? Number(line.quantity) : 1,
+      unit: String(line.unit || "式"),
+      unitPrice: 0,
+      amount: 0,
+      memo: "",
+      abbrCostQuery: String(line.costQuery || line.name || "").trim(),
+    }))
+    .filter((line) => line.name);
+  if (!incoming.length) return 0;
+  const onlyEmptyPlaceholder =
+    currentLines.length === 1 &&
+    !String(currentLines[0]?.name || "").trim() &&
+    Number(currentLines[0]?.unitPrice || 0) === 0;
+  currentLines = onlyEmptyPlaceholder ? incoming : [...currentLines, ...incoming];
+  renderLines(currentLines);
+  return incoming.length;
+}
+
+/**
+ * 現調で変換した部材から新規見積を作る。
+ * 既存の見積本文は触らず、新しい見積だけ追加する。
+ */
+async function importSurveyAbbreviationEstimate() {
+  const raw = sessionStorage.getItem(SURVEY_ABBR_ESTIMATE_KEY);
+  sessionStorage.removeItem(SURVEY_ABBR_ESTIMATE_KEY);
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("surveyAbbr") === "1") {
+    url.searchParams.delete("surveyAbbr");
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    history.replaceState({}, "", next);
+  }
+  if (!raw) return;
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  const lines = Array.isArray(payload.lines) ? payload.lines : [];
+  if (!lines.length) {
+    toast("変換した部材がありません");
+    return;
+  }
+  let matches = [];
+  try {
+    const data = await api("/match-existing-lines", {
+      method: "POST",
+      body: JSON.stringify({
+        lines: lines.map((line) => ({
+          name: String(line.costQuery || line.name || ""),
+          quantity: line.quantity,
+          unit: line.unit,
+          unitPrice: 0,
+          costPrice: null,
+        })),
+      }),
+      label: "原価照合",
+      timeoutMs: 20000,
+    });
+    matches = data.matches || [];
+  } catch (error) {
+    console.warn("[estimate-v1] abbreviation cost match failed", error);
+    toast("原価照合は後からやり直せます");
+  }
+  const items = lines
+    .map((line, index) => {
+      const hit = matches.find((row) => row.index === index && row.applied === true);
+      return {
+        name: String(line.name || "").trim(),
+        quantity: Number(line.quantity) > 0 ? Number(line.quantity) : 1,
+        unit: String(line.unit || "式"),
+        unitPrice: 0,
+        amount: 0,
+        category: "other",
+        memo: "",
+        costPrice: hit ? hit.costPrice : null,
+        recommendedVendor: hit ? hit.recommendedVendor || "" : "",
+        needsManualCost: !hit,
+        matchedMasterName: hit?.matchedMasterName || "",
+        costMatchKind: hit?.matchKind || "",
+        priceSource: hit?.matchKind === "similar" ? "similar_master" : hit ? "cost_sheet_exact" : "",
+      };
+    })
+    .filter((item) => item.name);
+  const detail = await api("/standalone-estimate", {
+    method: "POST",
+    body: JSON.stringify({
+      addressee: payload.addressee || "お客様",
+      subject: payload.subject || "現調部材見積",
+      workLocation: payload.workLocation || "",
+      staffName: payload.staffName || "",
+      notes: "",
+      items,
+    }),
+  });
+  await openDetail(detail.businessProjectId);
+  toast("現調の部材で見積を作り、原価を照合しました");
 }
 
 function setLineImageParseStatus(msg) {
@@ -2172,8 +2285,8 @@ async function matchOpenLinesToCostMaster() {
   recalcLocal();
   const lines = currentLines.map((line, index) => ({
     index,
-    name: String(line.name || ""),
-    memo: String(line.memo || ""),
+    name: String(line.abbrCostQuery || line.name || ""),
+    memo: line.abbrCostQuery ? "" : String(line.memo || ""),
     quantity: line.quantity,
     unit: line.unit,
     unitPrice: line.unitPrice,
@@ -3860,6 +3973,21 @@ async function init() {
     renderLines(currentLines);
   });
 
+  mountEstimateAbbreviationPasteV1({
+    getToken: getCustomerToken,
+    toast,
+    onApply: async (result) => {
+      const added = appendAbbreviationEstimateLines(result.lines);
+      if (!added) {
+        toast("変換できる略語がありませんでした");
+        return;
+      }
+      await matchOpenLinesToCostMaster();
+      await saveItems();
+      toast("現調メモから明細を追加しました");
+    },
+  });
+
   mountEstimateCostToolsV1({
     getToken: getCustomerToken,
     toast,
@@ -4229,7 +4357,14 @@ async function init() {
 
   const deepLinkProject = readUrlProjectId();
   const masterDraftId = new URLSearchParams(window.location.search).get("masterDraftId");
-  if (masterDraftId) {
+  const surveyAbbr = new URLSearchParams(window.location.search).get("surveyAbbr");
+  if (surveyAbbr === "1") {
+    try {
+      await importSurveyAbbreviationEstimate();
+    } catch (e) {
+      toastError(e, e.status);
+    }
+  } else if (masterDraftId) {
     try {
       await importFromMasterDraft(masterDraftId);
     } catch (e) {

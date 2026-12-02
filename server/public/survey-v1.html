@@ -435,6 +435,38 @@
     body.survey-v1-page #detail-memo {
       margin-top: 0.45rem;
     }
+    .abbr-tools { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.8rem; }
+    .abbr-primary, .abbr-secondary {
+      width: 100%; min-height: 56px; border-radius: 14px; font-size: 1rem; font-weight: 800;
+      padding: 0.75rem 0.9rem;
+    }
+    .abbr-primary { border: none; background: #1E3A8A; color: #fff; }
+    .abbr-secondary { border: 2px solid #1E3A8A; background: #fff; color: #1E3A8A; }
+    .abbr-preview, .abbr-rule-card {
+      background: #fff; color: #0F172A; border: 1px solid #1E3A8A; border-radius: 14px;
+      padding: 0.75rem 0.85rem; white-space: pre-wrap;
+    }
+    .abbr-rule-card { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.55rem; }
+    .abbr-rule-card.is-on { box-shadow: 0 0 0 2px #1E3A8A; }
+    .abbr-modal {
+      position: fixed; inset: 0; z-index: 1300; background: rgba(15, 23, 42, 0.45);
+      display: flex; align-items: flex-end; justify-content: center;
+    }
+    .abbr-sheet {
+      width: min(640px, 100%); max-height: 92vh; overflow: auto; background: #fff; color: #0F172A;
+      border-radius: 18px 18px 0 0; padding: 0.9rem 0.9rem 1.2rem;
+      box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18);
+    }
+    .abbr-sheet h3 { margin: 0.2rem 0 0.6rem; color: #1E3A8A; }
+    .abbr-sheet input, .abbr-sheet textarea {
+      width: 100%; min-height: 52px; border: 1px solid #cbd5e1; border-radius: 12px;
+      padding: 0.55rem 0.75rem; font-size: 1rem; color: #0F172A; background: #fff;
+    }
+    body.customer-zone .abbr-tools,
+    body.customer-zone .abbr-modal { display: none !important; }
+    @media print {
+      .abbr-tools, .abbr-modal { display: none !important; }
+    }
   </style>
 </head>
 <body class="tisly-friendly field-ops-touch survey-v1-page tisly-neon-dark">
@@ -504,6 +536,14 @@
           <div id="survey-voice-memo-mount"></div>
           <span id="detail-memo-status" class="photo-title-status" aria-live="polite"></span>
         </label>
+        <div class="abbr-tools" id="survey-abbr-tools">
+          <button type="button" class="abbr-primary" id="btn-abbr-convert">✨ 略語を正式名称に一括変換</button>
+          <p id="abbr-convert-preview" class="abbr-preview hidden" aria-live="polite"></p>
+          <button type="button" class="abbr-secondary hidden" id="btn-abbr-undo">↩️ 変換前に戻す</button>
+          <button type="button" class="abbr-secondary" id="btn-abbr-dict">📖 略語辞書を登録・編集</button>
+          <button type="button" class="abbr-primary" id="btn-abbr-to-estimate">💰 変換した部材で見積書を作成</button>
+          <p id="abbr-convert-status" class="section-hint" aria-live="polite"></p>
+        </div>
         <button type="button" class="btn-sub" id="btn-edit" style="margin-top:0.5rem;">お客様・現場情報を直す</button>
       </div>
 
@@ -633,7 +673,30 @@
     </div>
   </div>
 
+  <div id="abbr-dict-modal" class="abbr-modal hidden" role="dialog" aria-modal="true" aria-labelledby="abbr-dict-title">
+    <div class="abbr-sheet">
+      <h3 id="abbr-dict-title">略語辞書</h3>
+      <p class="section-hint">音声のゆれはカンマで複数登録できます。お客様の画面と帳票には出ません。</p>
+      <label class="friendly-label">略語（カンマ区切り）
+        <input id="abbr-triggers" placeholder="カメラ, 防犯カメラ" />
+      </label>
+      <label class="friendly-label">正式名称・型番
+        <input id="abbr-formal" placeholder="夜間カラーカメラ (HV-800G2A5)" />
+      </label>
+      <label class="friendly-label">標準単位
+        <input id="abbr-unit" placeholder="台 / m / 個 / 式" value="式" />
+      </label>
+      <label class="friendly-label">原価照合キーワード（任意）
+        <input id="abbr-keyword" placeholder="型番や品名" />
+      </label>
+      <button type="button" class="abbr-primary" id="btn-abbr-save">略語を追加</button>
+      <button type="button" class="abbr-secondary hidden" id="btn-abbr-delete">この略語を削除</button>
+      <button type="button" class="abbr-secondary" id="btn-abbr-cancel-edit">入力をクリア</button>
+      <div id="abbr-rule-list"></div>
+      <button type="button" class="abbr-secondary" id="btn-abbr-dict-close">閉じる</button>
+    </div>
+  </div>
   <div id="toast" class="toast" role="status"></div>
-  <script type="module" src="/js/survey-v1.js?v=survey-ui-v5"></script>
+  <script type="module" src="/js/survey-v1.js?v=survey-ui-v6"></script>
 </body>
 </html>

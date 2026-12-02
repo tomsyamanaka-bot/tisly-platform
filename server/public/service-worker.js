@@ -18,7 +18,7 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2635-cost-unset-match";
+const SW_VERSION = "tisly-pwa-v2636-survey-abbr";
 /* tisly-pwa-v2633-home-itabashi */
 /* tisly-pwa-v2632-cost-margin */
 /* tisly-pwa-v2623-ota-single-site */
@@ -234,6 +234,7 @@ const SHELL_URLS = [
   "/css/document-viewer-v1.css",
   "/js/tisly-sw-refresh-v1.js",
   "/js/survey-v1.js",
+  "/js/survey-abbreviation-client-v1.js",
   "/js/survey-pdf-actions-v1.js",
   "/js/survey-drawing-v1.js",
   "/js/estimate-v1.js",
@@ -632,7 +633,11 @@ function shouldBypassHttpCache(pathname) {
     pathname === "/js/estimate-line-quote-v1.js" ||
     pathname === "/js/projects-v1.js" ||
     pathname === "/js/project-mgmt-detail-v1.js" ||
-    pathname === "/js/survey-pdf-actions-v1.js"
+    pathname === "/js/survey-pdf-actions-v1.js" ||
+    pathname === "/survey-v1" ||
+    pathname === "/survey-v1.html" ||
+    pathname === "/js/survey-v1.js" ||
+    pathname === "/js/survey-abbreviation-client-v1.js"
   );
 }
 
