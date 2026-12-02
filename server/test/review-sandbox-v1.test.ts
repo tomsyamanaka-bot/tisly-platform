@@ -56,15 +56,24 @@ describe("review sandbox v1", () => {
     assert.equal(byUser.body.tenantId, "TESTER001");
   });
 
-  it("hides live homes from the anonymous quick switch", async () => {
+  it("keeps Itabashi on the home list and drops showcase demos", async () => {
     const quick = await request(app).get("/api/home/v1/quick-switch");
     assert.equal(quick.status, 200);
     assert.equal(quick.body.reviewSandbox, true);
-    const ids = quick.body.items.map((item) => item.siteId);
-    assert.ok(ids.length >= 1);
-    assert.ok(!ids.includes(LIVE));
+    const ids = quick.body.items.map((item: { siteId: string }) => item.siteId);
+    const names = quick.body.items.map(
+      (item: { displayName: string }) => item.displayName
+    );
+    assert.ok(ids.includes(LIVE));
+    assert.ok(!ids.includes(DEMO));
+    assert.ok(!ids.includes("HOME-JP-MORIYA-ALERT"));
+    assert.ok(!ids.includes("HOME-AU-GOLDCOAST-001"));
     assert.ok(!ids.includes("HOME-JP-TOYOSHIMA"));
-    assert.ok(ids.includes(DEMO));
+    assert.ok(!names.some((name: string) => name.includes("守谷 デモ邸")));
+    assert.equal(
+      quick.headers["cache-control"],
+      "no-store, no-cache, must-revalidate"
+    );
   });
 
   it("does not queue a live lock or relay for an anonymous tester", async () => {

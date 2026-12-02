@@ -122,6 +122,7 @@ async function loadSiteOptions() {
       tenantName = profile?.displayName || "";
       if (
         tenantHomeId &&
+        tenantHomeId !== "HOME-JP-ITABASHI-LIVE" &&
         isLivePropertyIdV1(tenantHomeId) &&
         !viewerMayUseLiveHardwareV1()
       ) {

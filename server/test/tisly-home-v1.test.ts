@@ -231,41 +231,57 @@ describe("tisly-home-v1", () => {
     assert.equal(d.statusLabel, "正常");
 
     const sites = buildHomeCustomerSiteOptionsV1();
-    assert.ok(sites.some((s) => s.id === JP_SITE));
+    assert.ok(sites.some((s) => s.id === ITABASHI_SITE));
+    assert.ok(!sites.some((s) => s.id === JP_SITE));
+    assert.ok(!sites.some((s) => s.id === ALERT_SITE));
+    assert.ok(!sites.some((s) => s.id === AU_SITE));
     assert.ok(sites.every((s) => !("planCode" in s)));
     assert.match(sites[0].statusLabel, /正常|注意|確認/);
   });
 
   it("builds internal customer-mgmt view with independent HOME sites only", () => {
     const view = buildHomeCustomerMgmtViewV1();
-    assert.ok(view.totalSites >= 3);
+    assert.ok(view.totalSites >= 1);
     assert.ok(Array.isArray(view.sites));
     assert.equal(view.totalSites, view.sites.length);
-    const site = view.sites.find((s) => s.siteId === JP_SITE);
+    assert.ok(!view.sites.some((s) => s.siteId === JP_SITE));
+    assert.ok(!view.sites.some((s) => s.siteId === ALERT_SITE));
+    assert.ok(!view.sites.some((s) => s.siteId === AU_SITE));
+    const site = view.sites.find((s) => s.siteId === ITABASHI_SITE);
     assert.ok(site);
-    assert.match(site!.monthlyFeeLabel, /3,800円|3800/);
-    assert.equal(site!.planCode, "home_standard");
+    assert.equal(site!.planCode, "home_live");
     assert.ok(site!.registrationSourceLabel);
     // 旧構造（customers / portal properties）は廃止
     assert.equal((view as { customers?: unknown }).customers, undefined);
   });
 
-  it("sorts operator dashboard with alerts first", () => {
+  it("lists only the Itabashi home on the operator dashboard", () => {
     const dash = buildHomeOperatorDashboardV1();
-    assert.ok(dash.totalSites >= 3);
-    assert.equal(dash.sites[0].status, "security_alert");
-    assert.ok(dash.securityAlertCount >= 1);
-    assert.ok(dash.overloadCount >= 1);
-    assert.ok(dash.airconRunningCount >= 1);
+    assert.equal(dash.totalSites, dash.sites.length);
+    assert.ok(dash.sites.some((s) => s.siteId === ITABASHI_SITE));
+    assert.ok(!dash.sites.some((s) => s.siteId === JP_SITE));
+    assert.ok(!dash.sites.some((s) => s.siteId === ALERT_SITE));
+    assert.ok(!dash.sites.some((s) => s.siteId === AU_SITE));
+    assert.equal(dash.intercomRingingCount, 0);
+    assert.equal(
+      dash.sites.find((s) => s.siteId === ITABASHI_SITE)?.operationMode,
+      "live"
+    );
   });
 
-  it("exposes quick switch entries for both zones", () => {
+  it("exposes the Itabashi quick switch entry", () => {
     const items = buildHomeQuickSwitchV1();
-    assert.ok(items.length >= 3);
-    const jp = items.find((i) => i.siteId === JP_SITE);
-    assert.ok(jp);
-    assert.equal(jp.internalHref, `/home-v1?siteId=${JP_SITE}`);
-    assert.equal(jp.customerHref, `/customer/home?siteId=${JP_SITE}`);
+    assert.ok(items.length >= 1);
+    const live = items.find((i) => i.siteId === ITABASHI_SITE);
+    assert.ok(live);
+    assert.equal(live.internalHref, `/home-v1?siteId=${ITABASHI_SITE}`);
+    assert.equal(
+      live.customerHref,
+      `/customer/home?siteId=${ITABASHI_SITE}`
+    );
+    assert.ok(!items.some((i) => i.siteId === JP_SITE));
+    assert.ok(!items.some((i) => i.siteId === ALERT_SITE));
+    assert.ok(!items.some((i) => i.siteId === AU_SITE));
   });
 
   it("controls bath, aircon and lock without dropping devices", async () => {
@@ -437,11 +453,17 @@ describe("tisly-home-v1", () => {
     const sites = await request(app).get("/api/home/v1/sites");
     assert.equal(sites.status, 200);
     assert.equal(sites.body.ok, true);
-    assert.ok(sites.body.sites.length >= 3);
     assert.ok(
       sites.body.sites.some(
-        (s: { countryCode: string }) => s.countryCode === "AU"
+        (s: { id: string }) => s.id === ITABASHI_SITE
       )
+    );
+    assert.ok(
+      !sites.body.sites.some((s: { id: string }) => s.id === AU_SITE)
+    );
+    assert.equal(
+      sites.headers["cache-control"],
+      "no-store, no-cache, must-revalidate"
     );
 
     const customer = await request(app).get(
@@ -456,13 +478,26 @@ describe("tisly-home-v1", () => {
       "/api/home/v1/customer-sites"
     );
     assert.equal(customerSites.status, 200);
-    assert.ok(customerSites.body.sites.length >= 3);
+    assert.ok(
+      customerSites.body.sites.some(
+        (s: { id: string }) => s.id === ITABASHI_SITE
+      )
+    );
     assert.equal(customerSites.body.sites[0].planCode, undefined);
+    assert.equal(
+      customerSites.headers["cache-control"],
+      "no-store, no-cache, must-revalidate"
+    );
 
     const mgmt = await request(app).get("/api/home/v1/customer-mgmt");
     assert.equal(mgmt.status, 200);
-    assert.ok(mgmt.body.view.totalSites >= 3);
+    assert.ok(mgmt.body.view.totalSites >= 1);
     assert.ok(Array.isArray(mgmt.body.view.sites));
+    assert.ok(
+      !mgmt.body.view.sites.some(
+        (s: { siteId: string }) => s.siteId === JP_SITE
+      )
+    );
 
     for (const p of ["/customer-view-v1", "/app/customer-view"]) {
       const page = await request(app).get(p);
@@ -471,11 +506,28 @@ describe("tisly-home-v1", () => {
 
     const operator = await request(app).get("/api/home/v1/operator");
     assert.equal(operator.status, 200);
-    assert.ok(operator.body.dashboard.totalSites >= 3);
+    assert.ok(
+      operator.body.dashboard.sites.some(
+        (s: { siteId: string }) => s.siteId === ITABASHI_SITE
+      )
+    );
+    assert.equal(
+      operator.headers["cache-control"],
+      "no-store, no-cache, must-revalidate"
+    );
 
     const quick = await request(app).get("/api/home/v1/quick-switch");
     assert.equal(quick.status, 200);
-    assert.ok(quick.body.items.length >= 3);
+    assert.ok(
+      quick.body.items.some(
+        (s: { siteId: string }) => s.siteId === ITABASHI_SITE
+      )
+    );
+    assert.ok(
+      !quick.body.items.some(
+        (s: { siteId: string }) => s.siteId === ALERT_SITE
+      )
+    );
   });
 
   it("applies control through the API and restores state", async () => {
@@ -562,7 +614,7 @@ describe("tisly-home-v1", () => {
     assert.match(operatorHtml, /id="hm-intercom-link"/);
     assert.match(operatorHtml, /玄関インターホン連携/);
     assert.match(operatorHtml, /hm-intercom-link-arm/);
-    assert.match(operatorHtml, /home-intercom-link-v1\.js\?v=2510/);
+    assert.match(operatorHtml, /home-intercom-link-v1\.js\?v=2633/);
     assert.match(operatorHtml, /id="hm-ring-popup"/);
     assert.match(operatorHtml, /data-action="answer"/);
     assert.match(operatorHtml, /data-action="auto_response"/);
@@ -581,7 +633,7 @@ describe("tisly-home-v1", () => {
     assert.match(customerHtml, /おうちの設備/);
     assert.match(customerHtml, /id="hm-intercom-card"/);
     assert.match(customerHtml, /id="hm-intercom-link"/);
-    assert.match(customerHtml, /home-intercom-link-v1\.js\?v=2510/);
+    assert.match(customerHtml, /home-intercom-link-v1\.js\?v=2633/);
     assert.match(customerHtml, /id="hm-ring-popup"/);
     // お客様 UI に技術語を出さない
     assert.doesNotMatch(customerHtml, /SwitchBot/);
@@ -783,7 +835,8 @@ describe("tisly-home-v1", () => {
     assert.equal(alert.intercomRinging, true);
 
     const operator = buildHomeOperatorDashboardV1();
-    assert.ok(operator.intercomRingingCount >= 1);
+    assert.equal(operator.intercomRingingCount, 0);
+    assert.ok(!operator.sites.some((s) => s.siteId === ALERT_SITE));
   });
 
   it("ships TD-B30C doorphone mock for Tsukuba and AU demo", () => {

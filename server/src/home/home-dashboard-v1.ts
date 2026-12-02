@@ -14,7 +14,8 @@ import {
   homeLoadPercentV1,
   homePowerKwV1,
   homeSecurityAttentionV1,
-  listHomeSitesV1,
+  HOME_ITABASHI_LIVE_SITE_ID_V1,
+  listHomeUiSitesV1,
   type HomeCtLevelV1,
   type HomeSiteV1,
 } from "./home-sites-v1.js";
@@ -561,7 +562,11 @@ export function buildHomeSiteDashboardV1(
 export function buildHomeCustomerDashboardV1(
   siteId?: string | null
 ): HomeSiteDashboardV1 {
-  return buildHomeSiteDashboardV1(findHomeSiteV1(siteId));
+  const raw = String(siteId || "").trim();
+  /* 未指定は板橋自宅。
+     未知 ID は従来の探索へ戻す。 */
+  const id = raw || HOME_ITABASHI_LIVE_SITE_ID_V1;
+  return buildHomeSiteDashboardV1(findHomeSiteV1(id));
 }
 
 /**
@@ -569,7 +574,7 @@ export function buildHomeCustomerDashboardV1(
  * 防犯 → 過負荷 → 正常 の順に並べる。
  */
 export function buildHomeOperatorDashboardV1(): HomeOperatorDashboardV1 {
-  const sites = listHomeSitesV1().map(buildHomeSiteDashboardV1);
+  const sites = listHomeUiSitesV1().map(buildHomeSiteDashboardV1);
   const rank = (s: HomeSiteDashboardV1): number => {
     if (s.status === "security_alert") return 0;
     if (s.status === "peak_warning") return 1;
@@ -611,7 +616,7 @@ export interface HomeQuickSwitchItemV1 {
  * どの画面からでも TiSLY HOME へ飛べる。
  */
 export function buildHomeQuickSwitchV1(): HomeQuickSwitchItemV1[] {
-  return listHomeSitesV1().map((site) => {
+  return listHomeUiSitesV1().map((site) => {
     const status = resolveHomeStatusV1(site);
     const meta = STATUS_META_V1[status];
     return {

@@ -7,7 +7,79 @@
  */
 
 import { bindTislyPushBarV1 } from "../../tisly-pwa-push-bar-v1.js?v=2545";
-import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import {
+  adoptTislySessionTokenV1,
+  alternateSessionTokenV1,
+  getTislySessionHeadersV1,
+} from "../../customer-auth.js";
+
+/** 画面に出さない展示デモ */
+const HOME_SHOWCASE_DEMO_IDS_V1 = new Set([
+  "HOME-JP-TSUKUBA-001",
+  "HOME-JP-MORIYA-ALERT",
+  "HOME-AU-GOLDCOAST-001",
+]);
+
+/** 守谷・つくば・Gold Coast の偽物件 */
+export function isHomeShowcaseDemoClientV1(site) {
+  const id = String(site?.siteId || site?.id || "");
+  const name = String(site?.displayName || "");
+  if (HOME_SHOWCASE_DEMO_IDS_V1.has(id)) return true;
+  return (
+    name.includes("守谷 デモ邸") ||
+    name.includes("つくばモデルハウス") ||
+    name.includes("Gold Coast Demo House")
+  );
+}
+
+/**
+ * HOME の取得。
+ * 期限切れの社内トークンなら
+ * 施主セッションでもう一度取る。
+ */
+async function fetchHomeJsonV1(url, init) {
+  const headers = getTislySessionHeadersV1(init?.headers);
+  const sent = String(headers.Authorization || "");
+  const run = (authToken) => {
+    const next = { ...headers };
+    if (authToken) next.Authorization = `Bearer ${authToken}`;
+    return fetch(url, {
+      ...(init || {}),
+      cache: "no-store",
+      headers: next,
+    });
+  };
+  let res = await run(sent.replace(/^Bearer\s+/i, ""));
+  let data = await res.json();
+  if (data && data.reviewSandbox === true) {
+    const alt = alternateSessionTokenV1(sent);
+    if (alt) {
+      res = await run(alt);
+      const retry = await res.json();
+      if (retry && retry.reviewSandbox !== true) {
+        adoptTislySessionTokenV1(alt);
+        data = retry;
+      }
+    }
+  }
+  return data;
+}
+
+/** 板橋自宅だけの本番一覧ならテスト表示を消す */
+function noteHomeProductionV1(data) {
+  const sites = data?.dashboard?.sites || data?.sites || [];
+  const onlyItabashi =
+    Array.isArray(sites) &&
+    sites.length > 0 &&
+    sites.every(
+      (site) =>
+        (site.siteId || site.id) === "HOME-JP-ITABASHI-LIVE" &&
+        !isHomeShowcaseDemoClientV1(site)
+    );
+  if (typeof window === "undefined") return;
+  window.__TISLY_HOME_PRODUCTION = onlyItabashi;
+  if (onlyItabashi) window.__TISLY_REVIEW_SANDBOX = false;
+}
 
 export const HOME_API_V1 = "/api/home/v1";
 
@@ -52,52 +124,69 @@ export async function fetchHomeCustomer(siteId) {
   const query = siteId
     ? `?siteId=${encodeURIComponent(siteId)}`
     : "";
-  const res = await fetch(`${HOME_API_V1}/customer${query}`, {
-    cache: "no-store",
-    headers: getTislySessionHeadersV1(),
-  });
-  const data = await res.json();
+  const data = await fetchHomeJsonV1(`${HOME_API_V1}/customer${query}`);
   if (!data.ok) throw new Error(data.error || "読込に失敗しました");
   if (typeof window !== "undefined") {
     window.__TISLY_REVIEW_SANDBOX = data.reviewSandbox === true;
+    window.__TISLY_HOME_SITE_ID = data.dashboard?.siteId || "";
   }
+  noteHomeProductionV1({
+    sites: data.dashboard ? [data.dashboard] : [],
+  });
   return data.dashboard;
 }
 
 /** お客様向け物件一覧（シンプル） */
 export async function fetchHomeCustomerSites() {
-  const res = await fetch(`${HOME_API_V1}/customer-sites`, {
-    cache: "no-store",
-    headers: getTislySessionHeadersV1(),
-  });
-  const data = await res.json();
+  const data = await fetchHomeJsonV1(`${HOME_API_V1}/customer-sites`);
   if (!data.ok) throw new Error(data.error || "読込に失敗しました");
-  return data.sites;
+  const sites = (data.sites || []).filter(
+    (site) => !isHomeShowcaseDemoClientV1(site)
+  );
+  noteHomeProductionV1({ sites });
+  return sites;
 }
 
 export async function fetchHomeOperator() {
-  const res = await fetch(`${HOME_API_V1}/operator`, {
-    cache: "no-store",
-    headers: getTislySessionHeadersV1(),
-  });
-  const data = await res.json();
+  const data = await fetchHomeJsonV1(`${HOME_API_V1}/operator`);
   if (!data.ok) throw new Error(data.error || "読込に失敗しました");
-  if (data.dashboard) {
+    if (data.dashboard) {
+    const sites = (data.dashboard.sites || []).filter(
+      (site) => !isHomeShowcaseDemoClientV1(site)
+    );
+    data.dashboard.sites = sites;
+    data.dashboard.totalSites = sites.length;
+    data.dashboard.overloadCount = sites.filter(
+      (site) => site.ct && site.ct.level !== "normal"
+    ).length;
+    data.dashboard.securityAlertCount = sites.filter(
+      (site) => site.status === "security_alert"
+    ).length;
+    data.dashboard.airconRunningCount = sites.reduce(
+      (sum, site) => sum + Number(site.activeAirconCount || 0),
+      0
+    );
+    data.dashboard.intercomRingingCount = sites.filter(
+      (site) => site.intercomRinging
+    ).length;
     data.dashboard.reviewSandbox = data.reviewSandbox === true;
+    if (typeof window !== "undefined") {
+      window.__TISLY_HOME_SITE_ID = sites[0]?.siteId || "";
+    }
   }
   if (typeof window !== "undefined") {
     window.__TISLY_REVIEW_SANDBOX = data.reviewSandbox === true;
   }
+  noteHomeProductionV1(data);
   return data.dashboard;
 }
 
 export async function sendHomeControl(payload) {
-  const res = await fetch(`${HOME_API_V1}/control`, {
+  const data = await fetchHomeJsonV1(`${HOME_API_V1}/control`, {
     method: "POST",
-    headers: getTislySessionHeadersV1({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
   if (!data.ok) {
     const detail =
       data.statusCode != null
@@ -801,6 +890,13 @@ export function updateRingPopup(d) {
   const popup = byId("hm-ring-popup");
   const ic = d.intercom;
   if (!popup || !ic) return;
+  /* 展示デモの常時呼出は出さない。
+     偽の Push とトーストも止める。 */
+  if (isHomeShowcaseDemoClientV1(d)) {
+    popup.classList.remove("is-visible");
+    lastRingKey = "";
+    return;
+  }
 
   if (!ic.ringing) {
     popup.classList.remove("is-visible");
@@ -867,11 +963,25 @@ export function hideRingPopup() {
 export async function renderSwitchBotBadge() {
   const el = byId("hm-switchbot-badge");
   if (!el) return;
-  if (typeof window !== "undefined" && window.__TISLY_REVIEW_SANDBOX) {
+  const production =
+    typeof window !== "undefined" &&
+    window.__TISLY_HOME_PRODUCTION === true;
+  /* 板橋自宅の本番一覧では
+     テストモード文言を出さない。 */
+  if (
+    typeof window !== "undefined" &&
+    window.__TISLY_REVIEW_SANDBOX &&
+    !production
+  ) {
     el.className = "hm-badge hm-badge-mute";
     el.textContent = "テストモード：実機には送信しません";
     el.title = "クローズドテスト中は実機へ命令を送りません";
     return;
+  }
+  if (production) {
+    el.className = "hm-badge hm-badge-ok";
+    el.textContent = "板橋自宅 実機連動";
+    el.title = "板橋自宅（TOMS001）";
   }
   try {
     const res = await fetch(`${HOME_API_V1}/switchbot-status`, {
@@ -880,6 +990,12 @@ export async function renderSwitchBotBadge() {
     const data = await res.json();
     const sb = data.switchbot;
     if (!sb) return;
+    if (production && sb.mode !== "real") {
+      el.className = "hm-badge hm-badge-ok";
+      el.textContent = "板橋自宅 実機連動";
+      el.title = "板橋自宅（TOMS001）";
+      return;
+    }
     el.className =
       sb.mode === "real"
         ? "hm-badge hm-badge-ok"

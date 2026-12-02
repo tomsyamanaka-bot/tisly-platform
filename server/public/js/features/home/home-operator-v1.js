@@ -59,6 +59,14 @@ function publishHomeOperatorScope(displayName) {
   });
 }
 
+function preferredHomeSiteId(sites) {
+  const rows = sites || [];
+  const itabashi = rows.find(
+    (site) => site.siteId === "HOME-JP-ITABASHI-LIVE"
+  );
+  return itabashi?.siteId || rows[0]?.siteId || "";
+}
+
 function pickSiteDashboard(operator) {
   if (!operator?.sites?.length) return null;
   const found = operator.sites.find((s) => s.siteId === currentSiteId);
@@ -78,9 +86,11 @@ function renderSiteOptions(operator) {
     .map((s) => {
       const live = s.operationMode === "live" ? " · 実機" : "";
       const name =
-        s.operationMode === "live"
-          ? `🟢 ${s.displayName}`
-          : `${s.statusEmoji} ${s.displayName}`;
+        s.siteId === "HOME-JP-ITABASHI-LIVE"
+          ? "板橋自宅（TOMS001）"
+          : s.operationMode === "live"
+            ? `🟢 ${s.displayName}`
+            : `${s.statusEmoji} ${s.displayName}`;
       return `
       <option value="${escapeHtml(s.siteId)}">
         ${escapeHtml(name)}${escapeHtml(live)}
@@ -285,15 +295,13 @@ async function refresh() {
   const operator = await fetchHomeOperator();
   operatorCache = operator;
   if (
-    currentSiteId &&
+    !currentSiteId ||
     !(operator.sites || []).some((site) => site.siteId === currentSiteId)
   ) {
-    currentSiteId = operator.sites[0]?.siteId || "";
+    /* デモ ID が残っていても板橋へ戻す。
+       偽物件への案内は出さない。 */
+    currentSiteId = preferredHomeSiteId(operator.sites);
     if (currentSiteId) replaceSiteIdInUrl(currentSiteId);
-    showToast("実機の物件はテストでは開けません。デモ物件を表示しています");
-  }
-  if (!currentSiteId && operator.sites.length) {
-    currentSiteId = operator.sites[0].siteId;
   }
   renderSummary(operator);
   renderSiteList(operator);

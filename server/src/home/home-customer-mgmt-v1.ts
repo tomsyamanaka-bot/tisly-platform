@@ -9,7 +9,10 @@ import {
   buildHomeSiteDashboardV1,
   resolveHomeStatusV1,
 } from "./home-dashboard-v1.js";
-import { findHomeSiteV1 } from "./home-sites-v1.js";
+import {
+  findHomeSiteV1,
+  isHomeShowcaseDemoSiteV1,
+} from "./home-sites-v1.js";
 import {
   listHomeSiteRegistryV1,
   hydrateRuntimeHomeSitesFromDbV1,
@@ -125,7 +128,9 @@ export interface HomeCustomerMgmtViewV1 {
 export function buildHomeCustomerMgmtViewV1(): HomeCustomerMgmtViewV1 {
   ensureHomeSeedV1();
   hydrateRuntimeHomeSitesFromDbV1();
-  const registry = listHomeSiteRegistryV1();
+  const registry = listHomeSiteRegistryV1().filter(
+    (row) => !isHomeShowcaseDemoSiteV1(row.siteId)
+  );
   const sites = registry.map(buildSiteMgmtFromRegistry);
 
   return {

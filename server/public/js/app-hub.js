@@ -1,7 +1,10 @@
 import { initPracticalNav } from "./tisly-practical-nav.js";
 import { navigateBackOne } from "./tisly-navigation-stack-v1.js";
 import { friendlyLoginError } from "./tisly-friendly-errors.js";
-import { normalizeCustomerCodeV1 } from "./customer-auth.js";
+import {
+  normalizeCustomerCodeV1,
+  setCustomerToken,
+} from "./customer-auth.js";
 import { syncHubSnapshot, renderHubFromCache } from "./hub-offline-snapshot.js";
 import { bindTislyPushBarV1 } from "./tisly-pwa-push-bar-v1.js?v=2545";
 import { bindAttendancePunchCardV1 } from "./attendance-punch-v1.js";
@@ -845,7 +848,7 @@ document.getElementById("btn-hub-login")?.addEventListener("click", async () => 
     err.textContent = friendlyLoginError(body, status);
     return;
   }
-  sessionStorage.setItem(TOKEN_KEY, body.token);
+  setCustomerToken(body.token, code);
   sessionStorage.setItem("tisly_customer_code", code);
   await loadHubApps();
 });

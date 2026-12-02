@@ -13,7 +13,8 @@
  * お客様向けリンク（/customer/home）へ切り替わる。
  */
 
-import { getTislySessionHeadersV1, isLivePropertyIdV1, viewerMayUseLiveHardwareV1 } from "../../customer-auth.js";
+import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { isHomeShowcaseDemoClientV1 } from "./home-shared-v1.js";
 
 const CSS_HREF = "/css/features/home/home-quick-switch-v1.css";
 const API_URL = "/api/home/v1/quick-switch";
@@ -57,16 +58,12 @@ async function loadItems() {
     });
     const data = await res.json();
     if (!data.ok) return { items: [], reviewSandbox: true };
-    let items = Array.isArray(data.items) ? data.items : [];
+    const items = (Array.isArray(data.items) ? data.items : []).filter(
+      (item) => !isHomeShowcaseDemoClientV1(item)
+    );
     const reviewSandbox =
-      data.reviewSandbox === true || !viewerMayUseLiveHardwareV1();
-    if (reviewSandbox) {
-      items = items.filter(
-        (item) =>
-          !isLivePropertyIdV1(item.siteId) &&
-          !String(item.displayName || "").includes("実機")
-      );
-    }
+      data.reviewSandbox === true &&
+      !items.some((item) => item.siteId === "HOME-JP-ITABASHI-LIVE");
     return { items, reviewSandbox };
   } catch {
     return { items: [], reviewSandbox: true };

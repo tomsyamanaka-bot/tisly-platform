@@ -27,11 +27,56 @@ function isCustomerPortalPath() {
  * 同じブラウザに残った社内トークンを先に送ると、
  * 期限切れの Bearer が実機操作をテストモードへ落とす。
  */
+/** JWT の期限切れ。形式が違うトークンは残す。 */
+function jwtExpiredV1(token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return false;
+  try {
+    let body = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    while (body.length % 4) body += "=";
+    const payload = JSON.parse(atob(body));
+    if (!payload || !payload.exp) return false;
+    return Number(payload.exp) * 1000 <= Date.now() + 5000;
+  } catch {
+    return false;
+  }
+}
+
+function usableTokenV1(token) {
+  const value = String(token || "");
+  if (!value || jwtExpiredV1(value)) return "";
+  return value;
+}
+
 export function getCustomerToken() {
-  const admin = localStorage.getItem(ADMIN_TOKEN_KEY) || "";
-  const session = sessionStorage.getItem(SESSION_TOKEN_KEY) || "";
+  const admin = usableTokenV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "");
+  const session = usableTokenV1(
+    sessionStorage.getItem(SESSION_TOKEN_KEY) || ""
+  );
+  /* お客様画面は施主セッションを先に使う。
+     期限切れの社内トークンでは落とさない。 */
   if (isCustomerPortalPath() && session) return session;
   return admin || session;
+}
+
+/** 直前のトークンと違う、まだ有効なセッション */
+export function alternateSessionTokenV1(sent) {
+  const used = String(sent || "").replace(/^Bearer\s+/i, "");
+  const session = usableTokenV1(
+    sessionStorage.getItem(SESSION_TOKEN_KEY) || ""
+  );
+  const admin = usableTokenV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "");
+  if (session && session !== used) return session;
+  if (admin && admin !== used) return admin;
+  return "";
+}
+
+/** 通ったトークンを両方の保存へ揃える */
+export function adoptTislySessionTokenV1(token) {
+  const value = usableTokenV1(token);
+  if (!value) return;
+  localStorage.setItem(ADMIN_TOKEN_KEY, value);
+  sessionStorage.setItem(SESSION_TOKEN_KEY, value);
 }
 
 const LIVE_OWNER_CODES_V1 = new Set([

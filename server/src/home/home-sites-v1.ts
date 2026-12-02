@@ -1089,6 +1089,36 @@ export const HOME_PROTECTED_SITE_IDS_V1 = [
   "HOME-AU-GOLDCOAST-001",
 ] as const;
 
+/**
+ * 画面へ出さない展示デモ。
+ * カタログ配列は残し、一覧と集計だけ外す。
+ */
+export const HOME_SHOWCASE_DEMO_IDS_V1 = [
+  "HOME-JP-TSUKUBA-001",
+  "HOME-JP-MORIYA-ALERT",
+  "HOME-AU-GOLDCOAST-001",
+] as const;
+
+/**
+ * HOME のセレクトから外す ID。
+ * 展示デモ3件と、警備側の豊島邸。
+ * 豊島邸のデータ自体は消さない。
+ */
+const HOME_UI_HIDDEN_IDS_V1 = new Set<string>([
+  ...HOME_SHOWCASE_DEMO_IDS_V1,
+  "HOME-JP-TOYOSHIMA",
+]);
+
+/** 守谷・つくば・Gold Coast なら true */
+export function isHomeShowcaseDemoSiteV1(
+  siteId: string | null | undefined
+): boolean {
+  const id = String(siteId || "").trim();
+  return (HOME_SHOWCASE_DEMO_IDS_V1 as readonly string[]).includes(
+    id
+  );
+}
+
 /** 既存デモ物件が残っていることを検証 */
 export function assertHomeDemoSitesPreservedV1(): boolean {
   for (const id of HOME_PROTECTED_SITE_IDS_V1) {
@@ -1132,6 +1162,17 @@ export function findHomeSiteV1(
 
 export function listHomeSitesV1(): HomeSiteV1[] {
   return allHomeSitesV1();
+}
+
+/**
+ * 本番 HOME の物件一覧。
+ * 既定かつ稼働は板橋自宅だけ。
+ * 展示デモの偽警報は集計しない。
+ */
+export function listHomeUiSitesV1(): HomeSiteV1[] {
+  return allHomeSitesV1().filter(
+    (site) => !HOME_UI_HIDDEN_IDS_V1.has(site.id)
+  );
 }
 
 /** 主幹負荷率 %（容量に対する現在電流） */

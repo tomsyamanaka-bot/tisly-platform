@@ -49,7 +49,7 @@ import {
 import {
   findHomeSiteV1,
   HOME_ITABASHI_LIVE_SITE_ID_V1,
-  listHomeSitesV1,
+  listHomeUiSitesV1,
 } from "../../home/home-sites-v1.js";
 import {
   applyHomeDoorphoneControlV1,
@@ -313,8 +313,13 @@ homeRouter.post("/sites/units", (req, res) => {
 
 /** 物件一覧（SaaS 契約情報つき） */
 homeRouter.get("/sites", (_req, res) => {
+  noStoreHomeCustomerV1(res);
   ensureHomeSeedV1();
-  const sites = listHomeSitesV1().map((s) => ({
+  /* 展示デモは契約一覧へ出さない。
+     板橋自宅が本番の稼働物件。 */
+  const visible = listHomeUiSitesV1();
+  const visibleIds = new Set(visible.map((s) => s.id));
+  const sites = visible.map((s) => ({
     id: s.id,
     displayName: s.displayName,
     addressLabel: s.addressLabel,
@@ -327,7 +332,13 @@ homeRouter.get("/sites", (_req, res) => {
     planStatus: s.planStatus,
     monthlyFee: s.monthlyFee,
   }));
-  res.json({ ok: true, sites, saasRows: listHomeSiteRowsV1() });
+  res.json({
+    ok: true,
+    sites,
+    saasRows: listHomeSiteRowsV1().filter((row) =>
+      visibleIds.has(row.siteId)
+    ),
+  });
 });
 
 function homeBearerV1(req: { header: (name: string) => string | undefined }): string {
@@ -343,9 +354,9 @@ function noStoreHomeCustomerV1(res: { setHeader: (k: string, v: string) => void 
 homeRouter.get("/customer-sites", (req, res) => {
   noStoreHomeCustomerV1(res);
   const includeLive = viewerMayUseLiveHardwareV1(req);
-  let sites = buildHomeCustomerSiteOptionsV1().filter(
-    (site) => includeLive || !isLiveControlledSiteIdV1(site.id)
-  );
+  /* 展示デモへ戻さない。
+     未指定の一覧は板橋自宅。 */
+  let sites = buildHomeCustomerSiteOptionsV1();
   const profile = customerTenantFromTokenV1(homeBearerV1(req));
   if (profile) {
     const own = sites.filter((site) => site.id === profile.homeSiteId);
@@ -452,46 +463,28 @@ homeRouter.patch("/customer-mgmt/sites/:siteId", (req, res) => {
 
 /** 社内・事業者向け */
 homeRouter.get("/operator", async (req, res) => {
+  noStoreHomeCustomerV1(res);
   try {
     await syncHomeDefaultLockFromSwitchBotV1();
   } catch {
     // モック継続
   }
   const includeLive = viewerMayUseLiveHardwareV1(req);
-  const full = buildHomeOperatorDashboardV1();
-  const sites = includeLive
-    ? full.sites
-    : full.sites.filter((site) => !isLiveControlledSiteIdV1(site.siteId));
-  const dashboard = includeLive
-    ? full
-    : {
-        ...full,
-        sites,
-        totalSites: sites.length,
-        overloadCount: sites.filter((site) => site.ct.level !== "normal").length,
-        securityAlertCount: sites.filter(
-          (site) => site.status === "security_alert"
-        ).length,
-        bathRunningCount: sites.filter(
-          (site) =>
-            site.bath.fillState === "filling" || site.bath.reheating
-        ).length,
-        airconRunningCount: sites.reduce(
-          (sum, site) => sum + site.activeAirconCount,
-          0
-        ),
-        intercomRingingCount: sites.filter((site) => site.intercomRinging)
-          .length,
-      };
-  res.json({ ok: true, dashboard, reviewSandbox: !includeLive });
+  /* デモへ落とさず板橋自宅を返す。
+     未ログインの実機操作は別ガード。 */
+  const dashboard = buildHomeOperatorDashboardV1();
+  res.json({
+    ok: true,
+    dashboard,
+    reviewSandbox: !includeLive,
+  });
 });
 
 /** どの画面からでも呼べる切り替え用 */
 homeRouter.get("/quick-switch", (req, res) => {
+  noStoreHomeCustomerV1(res);
   const includeLive = viewerMayUseLiveHardwareV1(req);
-  const items = buildHomeQuickSwitchV1().filter(
-    (item) => includeLive || !isLiveControlledSiteIdV1(item.siteId)
-  );
+  const items = buildHomeQuickSwitchV1();
   res.json({ ok: true, items, reviewSandbox: !includeLive });
 });
 
@@ -500,6 +493,7 @@ homeRouter.get("/quick-switch", (req, res) => {
  * `.env` に資格情報が入っていれば本番 VPS でも自動で real になる。
  */
 homeRouter.get("/switchbot-status", (_req, res) => {
+  noStoreHomeCustomerV1(res);
   res.json({ ok: true, switchbot: buildSwitchBotHomeStatusV1() });
 });
 

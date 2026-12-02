@@ -12,7 +12,7 @@ import {
 } from "./home-dashboard-v1.js";
 import {
   findHomeSiteV1,
-  listHomeSitesV1,
+  listHomeUiSitesV1,
   type HomeSiteV1,
 } from "./home-sites-v1.js";
 
@@ -116,7 +116,7 @@ function customerStatusLabel(site: HomeSiteV1): string {
 
 /** お客様向け物件一覧 */
 export function buildHomeCustomerSiteOptionsV1(): HomeCustomerSiteOptionV1[] {
-  return listHomeSitesV1().map((site) => {
+  return listHomeUiSitesV1().map((site) => {
     const dash = buildHomeSiteDashboardV1(site);
     return {
       id: site.id,
