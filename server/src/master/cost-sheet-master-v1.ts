@@ -11,11 +11,20 @@ export const COST_SHEET_ID_V1 = "176CJpw_zXOsGEUOX9od7Ug8Sf2scgdAKtOYChlcR-L4";
 
 export const COST_SHEET_NAME_V1 = "原価・仕入比較マスター";
 
-export const COST_SHEET_CSV_URL_V1 =
-  "https://docs.google.com/spreadsheets/d/" +
-  COST_SHEET_ID_V1 +
-  "/gviz/tq?tqx=out:csv&sheet=" +
-  encodeURIComponent(COST_SHEET_NAME_V1);
+/**
+ * 日本語シート名は一度だけ符号化し、gvizの次にCSV書出を試す。
+ * 二重に符号化するとシート名がずれて品目が空になる。
+ */
+export function costSheetCsvUrlsV1(): string[] {
+  const sheet = encodeURIComponent(COST_SHEET_NAME_V1);
+  const id = COST_SHEET_ID_V1;
+  return [
+    `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${sheet}`,
+    `https://docs.google.com/spreadsheets/d/${id}/export?format=csv`,
+  ];
+}
+
+export const COST_SHEET_CSV_URL_V1 = costSheetCsvUrlsV1()[0];
 
 export const COST_SHEET_CATEGORIES_V1 = [
   "電線・ケーブル",
@@ -54,6 +63,8 @@ export interface CostSheetLoadV1 {
   stale: boolean;
   warning: string;
   sheetStatus: number | null;
+  /** CSVではなくログインHTMLが返ったときtrue */
+  htmlRejected: boolean;
 }
 
 export interface CostSheetQueryV1 {
@@ -320,6 +331,83 @@ export function fallbackCostSheetItemsV1(): CostSheetItemV1[] {
       recommendedVendor: "ネット通販（e431/Amazon）",
       costPrice: 3800,
     }),
+    seedItem({
+      no: "FB-017",
+      category: "防犯カメラ",
+      name: "H.View 4K画質 フルカラー防犯カメラ",
+      maker: "H.View",
+      unit: "台",
+      watanabePrice: 19800,
+      netPrice: 17300,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 17300,
+    }),
+    seedItem({
+      no: "FB-018",
+      category: "防犯カメラ",
+      name: "H.View 防犯録画機 NVRビデオレコーダー",
+      maker: "H.View",
+      unit: "台",
+      watanabePrice: 22800,
+      netPrice: 19475,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 19475,
+    }),
+    seedItem({
+      no: "FB-019",
+      category: "防犯カメラ",
+      name: "監視カメラ用HDD Seagate SkyHawk",
+      maker: "Seagate",
+      unit: "台",
+      watanabePrice: 27800,
+      netPrice: 25800,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 25800,
+    }),
+    seedItem({
+      no: "FB-020",
+      category: "電線・ケーブル",
+      name: "CVT 2sq 2心",
+      maker: "富士電線",
+      unit: "m",
+      watanabePrice: 180,
+      netPrice: 150,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 150,
+    }),
+    seedItem({
+      no: "FB-021",
+      category: "配管・ボックス",
+      name: "MFS 露出ボックス",
+      maker: "未来工業",
+      unit: "個",
+      watanabePrice: 160,
+      netPrice: 140,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 140,
+    }),
+    seedItem({
+      no: "FB-022",
+      category: "盤・ブレーカー",
+      name: "BQR 分岐ブレーカ 20A",
+      maker: "パナソニック",
+      unit: "個",
+      watanabePrice: 980,
+      netPrice: 860,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 860,
+    }),
+    seedItem({
+      no: "FB-023",
+      category: "配線器具",
+      name: "WTF 埋込スイッチ",
+      maker: "パナソニック",
+      unit: "個",
+      watanabePrice: 420,
+      netPrice: 360,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 360,
+    }),
   ];
 }
 
@@ -541,13 +629,33 @@ export function listCostSheetCategoriesV1(items: CostSheetItemV1[]): string[] {
   return [...COST_SHEET_CATEGORIES_V1, ...Array.from(new Set(extra))];
 }
 
-function looksLikeCsv(text: string): boolean {
-  const head = text.slice(0, 240).toLowerCase();
-  if (head.includes("<html") || head.includes("<!doctype")) return false;
-  return text.includes(",") || text.includes("\n");
+/**
+ * ログイン画面のHTMLと、品目行のあるCSVを見分ける。
+ * 制限付きシートは200でもHTMLを返すのでCSVにしない。
+ */
+export function classifyCostSheetBodyV1(
+  text: string,
+  contentType = ""
+): "csv" | "html" | "empty" {
+  const head = `${contentType}\n${String(text || "").slice(0, 500)}`.toLowerCase();
+  if (
+    head.includes("<html") ||
+    head.includes("<!doctype") ||
+    head.includes("accounts.google.com")
+  ) {
+    return "html";
+  }
+  const body = String(text || "");
+  if (!body.trim()) return "empty";
+  if (!body.includes(",") && !body.includes("\n")) return "empty";
+  return "csv";
 }
 
-function fallbackLoad(warning: string, status: number | null): CostSheetLoadV1 {
+function fallbackLoad(
+  warning: string,
+  status: number | null,
+  htmlRejected: boolean
+): CostSheetLoadV1 {
   return {
     items: fallbackCostSheetItemsV1(),
     source: "fallback",
@@ -555,7 +663,31 @@ function fallbackLoad(warning: string, status: number | null): CostSheetLoadV1 {
     stale: true,
     warning,
     sheetStatus: status,
+    htmlRejected,
   };
+}
+
+async function readSheetAttemptV1(
+  fetchImpl: typeof fetch,
+  url: string,
+  timeoutMs: number
+): Promise<{ status: number; kind: "csv" | "html" | "empty" | "error"; text: string }> {
+  try {
+    const response = await fetchImpl(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Accept: "text/csv,text/plain,*/*" },
+      redirect: "follow",
+    });
+    const text = await response.text();
+    const type = response.headers.get("content-type") || "";
+    const kind = classifyCostSheetBodyV1(text, type);
+    if (!response.ok) {
+      return { status: response.status, kind: kind === "csv" ? "error" : kind, text };
+    }
+    return { status: response.status, kind, text };
+  } catch {
+    return { status: 0, kind: "error", text: "" };
+  }
 }
 
 /**
@@ -578,27 +710,23 @@ export async function loadCostSheetItemsV1(opts?: {
       stale: false,
       warning: "",
       sheetStatus: 200,
+      htmlRejected: false,
     };
   }
   const fetchImpl = opts?.fetchImpl ?? fetch;
   const timeoutMs = opts?.timeoutMs ?? 8000;
   let status: number | null = null;
-  try {
-    const response = await fetchImpl(COST_SHEET_CSV_URL_V1, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { Accept: "text/csv,text/plain,*/*" },
-      redirect: "follow",
-    });
-    status = response.status;
-    if (!response.ok) {
-      throw new Error(`sheet status ${response.status}`);
+  let sawHtml = false;
+  for (const url of costSheetCsvUrlsV1()) {
+    const attempt = await readSheetAttemptV1(fetchImpl, url, timeoutMs);
+    if (attempt.status) status = attempt.status;
+    if (attempt.kind === "html") {
+      sawHtml = true;
+      continue;
     }
-    const text = await response.text();
-    if (!looksLikeCsv(text)) {
-      throw new Error("sheet body is not csv");
-    }
-    const items = parseCostSheetCsvV1(text);
-    if (!items.length) throw new Error("sheet csv has no items");
+    if (attempt.kind !== "csv") continue;
+    const items = parseCostSheetCsvV1(attempt.text);
+    if (!items.length) continue;
     const fetchedAt = new Date(nowMs).toISOString();
     memoryCache = { items, fetchedAt, fetchedAtMs: nowMs };
     return {
@@ -607,22 +735,28 @@ export async function loadCostSheetItemsV1(opts?: {
       fetchedAt,
       stale: false,
       warning: "",
-      sheetStatus: status,
+      sheetStatus: attempt.status || status,
+      htmlRejected: false,
     };
-  } catch {
-    if (memoryCache) {
-      return {
-        items: memoryCache.items,
-        source: "cache",
-        fetchedAt: memoryCache.fetchedAt,
-        stale: true,
-        warning: "最新の取得に失敗したため、直前の原価マスターを返しています。",
-        sheetStatus: status,
-      };
-    }
-    return fallbackLoad(
-      "スプレッドシートを取得できなかったため、控えの主要部材を返しています。",
-      status
-    );
   }
+  if (memoryCache) {
+    return {
+      items: memoryCache.items,
+      source: "cache",
+      fetchedAt: memoryCache.fetchedAt,
+      stale: true,
+      warning: sawHtml
+        ? "スプレッドシートが制限付きでHTMLを返しました。直前の原価マスターで照合を続けます。"
+        : "最新の取得に失敗したため、直前の原価マスターを返しています。",
+      sheetStatus: status,
+      htmlRejected: sawHtml,
+    };
+  }
+  return fallbackLoad(
+    sawHtml
+      ? "スプレッドシートが制限付きでHTMLを返しました。内蔵の主要部材で照合を続けます。"
+      : "スプレッドシートを取得できなかったため、控えの主要部材を返しています。",
+    status,
+    sawHtml
+  );
 }

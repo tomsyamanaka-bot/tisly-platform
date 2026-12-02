@@ -16,10 +16,12 @@ import { renderInvoiceHtml } from "../src/business/pdf/invoice-template.js";
 import { buildTomsEstimateLineShareTextV1 } from "../src/estimate/toms-estimate-history-store-v1.js";
 import {
   applyInclusiveUnitPricesV1,
+  matchExistingLinesV1,
   matchLineQuoteCostsV1,
   parseLineQuoteTextV1,
   previewLineQuoteTextV1,
   quoteFromExTaxV1,
+  SIMILAR_COST_BADGE_V1,
 } from "../src/estimate/line-quote-cost-v1.js";
 
 const SAMPLE = [
@@ -198,6 +200,118 @@ describe("原価マスターの照合", () => {
     assert.equal(items[1].costPrice, 92);
     assert.equal(items[1].recommendedVendor, "渡辺パイプ");
     assert.equal(items[2].costPrice, 12800);
+  });
+
+  it("型番が無いカメラと録画機とHDDは類似品を仮セットする", () => {
+    const catalog = [
+      ...CATALOG,
+      {
+        name: "H.View 4K画質 フルカラー防犯カメラ",
+        maker: "H.View",
+        costPrice: 17300,
+        recommendedVendor: "ネット通販",
+      },
+      {
+        name: "H.View 防犯録画機 NVRビデオレコーダー",
+        maker: "H.View",
+        costPrice: 19475,
+        recommendedVendor: "ネット通販",
+      },
+      {
+        name: "監視カメラ用HDD Seagate SkyHawk",
+        maker: "Seagate",
+        costPrice: 25800,
+        recommendedVendor: "ネット通販",
+      },
+    ];
+    const items = matchLineQuoteCostsV1(
+      [
+        { name: "屋外カラーカメラ", quantity: 2, unit: "台", unitPrice: 30000 },
+        { name: "録画機 8台用", quantity: 1, unit: "台", unitPrice: 40000 },
+        { name: "ハードディスク", quantity: 1, unit: "台", unitPrice: 28000 },
+        { name: "CVTケーブル 2sq", quantity: 10, unit: "m", unitPrice: 400 },
+      ],
+      [
+        ...catalog,
+        { name: "CVT 2sq 2心", costPrice: 150, recommendedVendor: "渡辺パイプ" },
+      ]
+    );
+    assert.equal(items[0].costPrice, 17300);
+    assert.equal(items[0].matchKind, "similar");
+    assert.equal(items[0].priceBasisLabel, SIMILAR_COST_BADGE_V1);
+    assert.equal(items[1].costPrice, 19475);
+    assert.equal(items[1].matchKind, "similar");
+    assert.equal(items[2].costPrice, 25800);
+    assert.equal(items[2].matchedMasterName.includes("SkyHawk"), true);
+    assert.equal(items[3].costPrice, 150);
+    assert.equal(items[3].matchKind, "exact");
+    assert.equal(items[3].priceBasisLabel, "");
+    const codes = matchLineQuoteCostsV1(
+      [
+        { name: "MFS-16 ボックス", quantity: 1, unit: "個", unitPrice: 500 },
+        { name: "BQR820 ブレーカ", quantity: 1, unit: "個", unitPrice: 2000 },
+        { name: "WTF137 スイッチ", quantity: 1, unit: "個", unitPrice: 800 },
+      ],
+      [
+        { name: "MFS 露出ボックス", costPrice: 140, recommendedVendor: "渡辺パイプ" },
+        { name: "BQR 分岐ブレーカ 20A", costPrice: 860, recommendedVendor: "渡辺パイプ" },
+        { name: "WTF 埋込スイッチ", costPrice: 360, recommendedVendor: "ネット通販" },
+      ]
+    );
+    assert.equal(codes[0].costPrice, 140);
+    assert.equal(codes[0].matchKind, "exact");
+    assert.equal(codes[1].costPrice, 860);
+    assert.equal(codes[2].costPrice, 360);
+    assert.equal(codes[2].priceBasisLabel, "");
+  });
+
+  it("型番がある行は類似品の仮単価より型番一致を優先する", () => {
+    const items = matchLineQuoteCostsV1(
+      [{ name: "夜間カラーカメラ HV-800G2A5", quantity: 1, unit: "台", unitPrice: 28000 }],
+      [
+        ...CATALOG,
+        {
+          name: "H.View 4K画質 フルカラー防犯カメラ",
+          maker: "H.View",
+          costPrice: 17300,
+          recommendedVendor: "ネット通販",
+        },
+      ]
+    );
+    assert.equal(items[0].costPrice, 18000);
+    assert.equal(items[0].matchKind, "exact");
+    assert.equal(items[0].priceBasisLabel, "");
+  });
+
+  it("空欄の明細だけ一括照合し、手入力の原価は残す", () => {
+    const catalog = [
+      {
+        name: "H.View 4K画質 フルカラー防犯カメラ",
+        maker: "H.View",
+        costPrice: 17300,
+        recommendedVendor: "ネット通販（e431/Amazon）",
+      },
+    ];
+    const matched = matchExistingLinesV1(
+      [
+        { name: "カラーカメラ", unitPrice: 30000, quantity: 1, costPrice: null },
+        { name: "手入力カメラ", unitPrice: 30000, quantity: 1, costPrice: 12000 },
+        { name: "未入力カメラ", unitPrice: 28000, quantity: 2, costPrice: 0 },
+        { name: "工事人工・施工手間", unitPrice: 0, costPrice: 28000, staffCostOnly: true },
+      ],
+      catalog
+    );
+    assert.equal(matched[0].applied, true);
+    assert.equal(matched[0].costPrice, 17300);
+    assert.equal(matched[0].recommendedVendor, "ネット通販");
+    assert.equal(matched[0].matchKind, "similar");
+    assert.equal(matched[1].applied, false);
+    assert.equal(matched[1].reason, "kept");
+    assert.equal(matched[1].costPrice, undefined);
+    assert.equal(matched[2].applied, true);
+    assert.equal(matched[2].costPrice, 17300);
+    assert.equal(matched[3].applied, false);
+    assert.equal(matched[3].reason, "kept");
   });
 
   it("一致しない品目は原価を0円にしない", () => {

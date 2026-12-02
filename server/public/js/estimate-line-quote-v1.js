@@ -99,11 +99,13 @@ function fileLabel() {
 
 function previewCard(item) {
   const unset = item.needsManualCost || item.costPrice == null;
+  const similar = !unset && item.matchKind === "similar";
   const profit = unset
     ? "⚠️ 原価未設定（仕入原価を入力してください）"
     : `粗利 ${yen(item.lineProfit)} / 利益率 ${item.lineRate}%`;
   const vendor = item.recommendedVendor ? `仕入先 ${item.recommendedVendor}` : "仕入先 未照合";
   const master = item.matchedMasterName ? `照合 ${item.matchedMasterName}` : "原価マスター未一致";
+  const basis = similar ? "🤖 類似品マスターから自動仮セット（要確認）" : "";
   return `<article class="line-quote-preview-card">
     <strong>${escapeHtml(item.name)}</strong>
     <p>${escapeHtml(item.quantity)}${escapeHtml(item.unit || "式")} / 売価 ${yen(item.unitPrice)}</p>
@@ -111,6 +113,7 @@ function previewCard(item) {
     <p>${escapeHtml(vendor)}</p>
     <p>${escapeHtml(master)}</p>
     <p class="${unset ? "cost-unset-badge" : ""}">${escapeHtml(profit)}</p>
+    ${basis ? `<p class="cost-similar-badge">${escapeHtml(basis)}</p>` : ""}
   </article>`;
 }
 
@@ -150,6 +153,8 @@ function toEstimateLine(item) {
     laborUnitPrice: 0,
     recommendedVendor: unset ? "" : String(item.recommendedVendor || ""),
     matchedMasterName: unset ? "" : String(item.matchedMasterName || ""),
+    costMatchKind: unset ? "" : String(item.matchKind || ""),
+    priceSource: unset ? "" : item.matchKind === "similar" ? "similar_master" : "cost_sheet_exact",
     needsManualCost: unset,
     staffCostOnly: false,
     fromLineQuote: true,

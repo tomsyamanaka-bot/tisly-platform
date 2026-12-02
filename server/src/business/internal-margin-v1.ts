@@ -15,6 +15,8 @@ export interface MarginLineInputV1 {
   laborUnitPrice?: number | null;
   name?: string;
   recommendedVendor?: string | null;
+  /** 売価に足さない社内原価行。未設定警告にはしない */
+  staffCostOnly?: boolean;
 }
 
 export interface JobMarginInputV1 {
@@ -37,6 +39,8 @@ export interface JobMarginLineV1 {
   lineProfit: number;
   lineRate: number;
   band: MarginBandV1;
+  /** 売価があるのに仕入・外注・人工がすべて空か0円 */
+  unsetCost: boolean;
 }
 
 export interface JobMarginV1 {
@@ -53,6 +57,11 @@ export interface JobMarginV1 {
   grossProfitRate: number;
   band: MarginBandV1;
   bandLabel: string;
+  /** 原価未設定の売価行が1行でもある */
+  provisional: boolean;
+  unsetCostCount: number;
+  /** 社内モニター上部に出す判定文。帳票には出さない */
+  headline: string;
   lines: JobMarginLineV1[];
 }
 
@@ -84,6 +93,12 @@ export const INTERNAL_COST_LEAK_PATTERNS: RegExp[] = [
   /matchedMasterName/i,
   /needsManualCost/i,
   /staffCostOnly/i,
+  /類似品マスター/,
+  /自動仮セット/,
+  /仮利益率/,
+  /原価未入力/,
+  /costMatchKind/i,
+  /priceBasisLabel/i,
 ];
 
 function finiteOrZero(value: unknown): number {
@@ -127,6 +142,42 @@ export function suggestQuoteFromCostV1(cost: number): number {
   return Math.round(cost / 0.65);
 }
 
+function hasPositiveCostV1(value: unknown): boolean {
+  if (value == null || value === "") return false;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0;
+}
+
+/**
+ * 売価が1円以上なのに仕入原価と外注費と行の人工が空か0円のとき、
+ * その行は原価未設定として緑の粗利100%表示にはしない。
+ */
+export function isUnsetJobCostLineV1(item: MarginLineInputV1): boolean {
+  if (!item || item.staffCostOnly) return false;
+  const unit = finiteOrZero(item.unitPrice);
+  const amount = finiteOrZero(item.amount);
+  if (unit < 1 && amount < 1) return false;
+  return (
+    !hasPositiveCostV1(item.costPrice) &&
+    !hasPositiveCostV1(item.subcontractUnitPrice) &&
+    !hasPositiveCostV1(item.laborUnitPrice)
+  );
+}
+
+/** 未設定行が残るあいだは仮利益率の警告文にする */
+export function marginHeadlineV1(input: {
+  quoteExTax: number;
+  unsetCostCount: number;
+  grossProfitRate: number;
+  band: MarginBandV1;
+}): string {
+  if (!(input.quoteExTax > 0)) return "明細を入れると粗利率を出します";
+  if (input.unsetCostCount > 0) {
+    return `原価未入力あり（仮利益率 ${input.grossProfitRate}%）`;
+  }
+  return marginBandLabelV1(input.band);
+}
+
 /**
  * 手残りは税抜見積から総工事原価を引く。
  * 行の仕入・外注・人工は資材原価へ合算する。
@@ -145,9 +196,12 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
   const expenseCost = Math.max(0, Math.round(finiteOrZero(input.expenseCost)));
 
   let materialCost = 0;
+  let unsetCostCount = 0;
   const lines: JobMarginLineV1[] = items.map((item, index) => {
     const quantity = finiteOrZero(item.quantity);
     const amount = finiteOrZero(item.amount);
+    const unsetCost = isUnsetJobCostLineV1(item);
+    if (unsetCost) unsetCostCount += 1;
     const materialAmount =
       yenTimesQty(item.costPrice, quantity) +
       yenTimesQty(item.subcontractUnitPrice, quantity) +
@@ -167,6 +221,7 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
       lineProfit,
       lineRate,
       band,
+      unsetCost,
     };
   });
 
@@ -174,6 +229,13 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
   const grossProfit = quoteExTax - totalJobCost;
   const grossProfitRate = roundMarginRateV1(grossProfit, quoteExTax);
   const band = marginBandV1(grossProfitRate);
+  const provisional = unsetCostCount > 0 && quoteExTax > 0;
+  const headline = marginHeadlineV1({
+    quoteExTax,
+    unsetCostCount,
+    grossProfitRate,
+    band,
+  });
   return {
     lineSubtotal,
     shuseiDiscount,
@@ -187,7 +249,10 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
     grossProfit,
     grossProfitRate,
     band,
-    bandLabel: marginBandLabelV1(band),
+    provisional,
+    unsetCostCount,
+    headline,
+    bandLabel: headline,
     lines,
   };
 }

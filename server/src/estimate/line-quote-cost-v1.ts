@@ -50,6 +50,10 @@ export interface LineQuoteMatchedItemV1 {
   lineProfit: number | null;
   lineRate: number | null;
   matchScore: number;
+  /** exact は型番か品名の一致。similar は単語からの仮セット */
+  matchKind: "exact" | "similar" | "none";
+  /** 類似品のときだけ社内画面へ出す確認文。帳票には出さない */
+  priceBasisLabel: string;
 }
 
 export interface LineQuotePreviewV1 {
@@ -85,7 +89,18 @@ const SIGNALS: Array<{ id: string; weight: number; re: RegExp }> = [
   { id: "panel", weight: 70, re: /分電盤|配電盤/i },
   { id: "lan", weight: 60, re: /LANケーブル|CAT\s*[5-7]|UTP/i },
   { id: "camera", weight: 40, re: /カメラ/ },
+  { id: "cvt", weight: 85, re: /CVT|ＣＶＴ/i },
+  { id: "mfs", weight: 85, re: /MFS|ＭＦＳ/i },
+  { id: "bqr", weight: 85, re: /BQR|ＢＱＲ/i },
+  { id: "wtf", weight: 85, re: /WTF|ＷＴＦ/i },
+  { id: "skyhawk", weight: 90, re: /SKYHAWK|スカイホーク/i },
 ];
+
+/** 類似品を仮セットした行だけに出す社内バッジ */
+export const SIMILAR_COST_BADGE_V1 =
+  "🤖 類似品マスターから自動仮セット（要確認）";
+
+export type CostMatchKindV1 = "exact" | "similar" | "none";
 
 function roundYen(value: number): number {
   return Math.max(0, Math.round(Number(value) || 0));
@@ -436,6 +451,170 @@ function economics(
   return { amount, lineProfit, lineRate };
 }
 
+const MODEL_CODE_RES: RegExp[] = [
+  /HV-?\d{2,}[A-Z0-9-]*/i,
+  /H\.?\s*VIEW/i,
+  /NVR[\s-]?\d{2,}[A-Z0-9-]*/i,
+  /SKYHAWK|スカイホーク/i,
+  /VVF[\s.\d-]*[A-Z0-9]*/i,
+  /CVT[\s.\d-]*[A-Z0-9]*/i,
+  /PF管[\s\d]*|ＰＦ管[\s\d]*/i,
+  /MFS[\s-]?\d*|ＭＦＳ[\s-]?\d*/i,
+  /BQR[\s-]?\d*|ＢＱＲ[\s-]?\d*/i,
+  /WTF[\s-]?\d*|ＷＴＦ[\s-]?\d*/i,
+];
+
+interface KeywordRuleV1 {
+  query: RegExp;
+  item: RegExp;
+  skipItem?: RegExp;
+  prefer: RegExp[];
+}
+
+/** HDDを先に見て、録画機用ディスクをカメラへ取られないようにする */
+const KEYWORD_RULES: KeywordRuleV1[] = [
+  {
+    query: /HDD|ハードディスク|SKYHAWK|スカイホーク/i,
+    item: /HDD|ハードディスク|SKYHAWK|スカイホーク/i,
+    prefer: [/監視カメラ用HDD/i, /SKYHAWK|スカイホーク/i, /HDD|ハードディスク/i],
+  },
+  {
+    query: /レコーダー|録画機|NVR/i,
+    item: /レコーダー|録画機|NVR/i,
+    skipItem: /HDD|ハードディスク/i,
+    prefer: [/防犯録画機/, /NVRビデオ/, /NVR|レコーダ|録画機/i],
+  },
+  {
+    query: /カメラ|防犯カメラ|カラーカメラ/,
+    item: /カメラ/,
+    skipItem: /HDD|ハードディスク|レコーダ|録画機|NVR/i,
+    prefer: [/フルカラー防犯カメラ/, /4K画質/, /H\.?\s*VIEW/i, /カメラ/],
+  },
+];
+
+function masterBlob(item: LineQuoteCatalogItemV1): string {
+  return [item.name, item.maker, item.memo, item.category].filter(Boolean).join(" ");
+}
+
+function positiveMasterCost(item: LineQuoteCatalogItemV1): boolean {
+  const cost = Number(item.costPrice);
+  return Number.isFinite(cost) && cost > 0;
+}
+
+/**
+ * 型番コードが質問とマスターの両方にあるときだけ確定照合にし、
+ * HVやVVFやPF管などの部分一致を、単語だけの類推より先に選ぶ。
+ */
+function sharedModelCode(query: string, master: string): boolean {
+  if (hasModelHit(query, master)) return true;
+  for (const re of MODEL_CODE_RES) {
+    const q = query.match(re);
+    const m = master.match(re);
+    if (!q || !m) continue;
+    const qk = compactText(q[0]);
+    const mk = compactText(m[0]);
+    if (qk.length < 3 || mk.length < 3) continue;
+    if (qk.includes(mk) || mk.includes(qk)) return true;
+    const width = Math.min(5, qk.length, mk.length);
+    if (width >= 4 && qk.slice(0, width) === mk.slice(0, width)) return true;
+  }
+  return false;
+}
+
+function bestByScore(
+  query: string,
+  items: LineQuoteCatalogItemV1[]
+): LineQuoteCatalogItemV1 | null {
+  let best: LineQuoteCatalogItemV1 | null = null;
+  let bestScore = -1;
+  for (const item of items) {
+    const score = scoreCostMasterMatchV1(query, item);
+    if (score > bestScore) {
+      best = item;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * カメラ・録画機・HDDの単語からマスターの単価候補を選ぶ。
+ * 容量が書いてあれば同じ容量の行を優先し、違う容量は避ける。
+ */
+function inferSimilarMaster(
+  query: string,
+  catalog: LineQuoteCatalogItemV1[]
+): LineQuoteCatalogItemV1 | null {
+  const rule = KEYWORD_RULES.find((entry) => entry.query.test(query));
+  if (!rule) return null;
+  const pool = catalog.filter((item) => {
+    const blob = masterBlob(item);
+    if (!rule.item.test(blob)) return false;
+    if (rule.skipItem && rule.skipItem.test(blob)) return false;
+    return true;
+  });
+  if (!pool.length) return null;
+  const sizes = sizeTokens(query);
+  if (sizes.length) {
+    const sized = pool.filter((item) =>
+      sizeTokens(masterBlob(item)).some((size) => sizes.includes(size))
+    );
+    if (sized.length) return bestByScore(query, sized);
+  }
+  for (const prefer of rule.prefer) {
+    const hits = pool.filter((item) => prefer.test(masterBlob(item)));
+    if (hits.length) return bestByScore(query, hits);
+  }
+  return bestByScore(query, pool);
+}
+
+interface ResolvedCostMatchV1 {
+  item: LineQuoteCatalogItemV1 | null;
+  score: number;
+  kind: CostMatchKindV1;
+}
+
+/**
+ * 型番の部分一致を先に採用し、無いときだけ類似品を仮セットする。
+ * どちらも無ければ原価は空のままにして、粗利100%にはしない。
+ */
+export function resolveCostMasterMatchV1(
+  queryName: string,
+  catalog: LineQuoteCatalogItemV1[]
+): ResolvedCostMatchV1 {
+  const rows = (catalog || []).filter(positiveMasterCost);
+  const coded = rows.filter((item) => sharedModelCode(queryName, masterBlob(item)));
+  if (coded.length) {
+    const item = bestByScore(queryName, coded);
+    return {
+      item,
+      score: item ? scoreCostMasterMatchV1(queryName, item) : 0,
+      kind: "exact",
+    };
+  }
+  const similar = inferSimilarMaster(queryName, rows);
+  if (similar) {
+    return {
+      item: similar,
+      score: scoreCostMasterMatchV1(queryName, similar),
+      kind: "similar",
+    };
+  }
+  let nameBest: LineQuoteCatalogItemV1 | null = null;
+  let nameScore = 0;
+  for (const item of rows) {
+    const dice = diceScore(queryName, item.name || "");
+    if (dice < 0.72) continue;
+    const score = scoreCostMasterMatchV1(queryName, item);
+    if (score >= nameScore) {
+      nameBest = item;
+      nameScore = score;
+    }
+  }
+  if (nameBest) return { item: nameBest, score: nameScore, kind: "exact" };
+  return { item: null, score: 0, kind: "none" };
+}
+
 /**
  * 抽出した明細へ原価を付ける。
  * 近い品目が無ければ原価nullのままにする。
@@ -445,18 +624,13 @@ export function matchLineQuoteCostsV1(
   catalog: LineQuoteCatalogItemV1[]
 ): LineQuoteMatchedItemV1[] {
   return items.map((item) => {
-    let best: LineQuoteCatalogItemV1 | null = null;
-    let bestScore = 0;
-    for (const master of catalog || []) {
-      const score = scoreCostMasterMatchV1(item.name, master);
-      if (score > bestScore) {
-        best = master;
-        bestScore = score;
-      }
-    }
-    const masterCost = Number(best?.costPrice);
+    const resolved = resolveCostMasterMatchV1(item.name, catalog || []);
+    const masterCost = Number(resolved.item?.costPrice);
     const accepted =
-      best != null && bestScore >= 70 && Number.isFinite(masterCost) && masterCost > 0;
+      resolved.item != null &&
+      resolved.kind !== "none" &&
+      Number.isFinite(masterCost) &&
+      masterCost > 0;
     const costPrice = accepted ? roundYen(masterCost) : null;
     const money = economics(item.quantity, item.unitPrice, costPrice);
     return {
@@ -467,13 +641,91 @@ export function matchLineQuoteCostsV1(
       amount: money.amount,
       costPrice,
       recommendedVendor: accepted
-        ? normalizeRecommendedVendorV1(best?.recommendedVendor || "")
+        ? normalizeRecommendedVendorV1(resolved.item?.recommendedVendor || "")
         : "",
-      matchedMasterName: accepted ? String(best?.name || "") : "",
+      matchedMasterName: accepted ? String(resolved.item?.name || "") : "",
       needsManualCost: !accepted,
       lineProfit: money.lineProfit,
       lineRate: money.lineRate,
-      matchScore: accepted ? bestScore : 0,
+      matchScore: accepted ? resolved.score : 0,
+      matchKind: accepted ? resolved.kind : "none",
+      priceBasisLabel:
+        accepted && resolved.kind === "similar" ? SIMILAR_COST_BADGE_V1 : "",
+    };
+  });
+}
+
+export interface ExistingLineMatchInputV1 {
+  name?: string;
+  memo?: string;
+  quantity?: number;
+  unit?: string;
+  unitPrice?: number;
+  costPrice?: number | null;
+  staffCostOnly?: boolean;
+}
+
+export interface ExistingLineMatchV1 {
+  index: number;
+  applied: boolean;
+  reason: "kept" | "empty" | "none" | "filled";
+  costPrice?: number;
+  recommendedVendor?: string;
+  matchedMasterName?: string;
+  matchKind?: CostMatchKindV1;
+  priceBasisLabel?: string;
+}
+
+/**
+ * 仕入原価が空欄か0円の行だけマスター単価を入れる。
+ * すでに金額が入っている行と社内原価行は上書きしない。
+ */
+export function lineHasManualPurchaseCostV1(line: {
+  costPrice?: number | null;
+  staffCostOnly?: boolean;
+}): boolean {
+  if (line?.staffCostOnly) return true;
+  if (line?.costPrice == null || (line.costPrice as unknown) === "") return false;
+  const cost = Number(line.costPrice);
+  return Number.isFinite(cost) && cost > 0;
+}
+
+export function matchExistingLinesV1(
+  lines: ExistingLineMatchInputV1[],
+  catalog: LineQuoteCatalogItemV1[]
+): ExistingLineMatchV1[] {
+  return (lines || []).map((line, index) => {
+    if (lineHasManualPurchaseCostV1(line)) {
+      return { index, applied: false, reason: "kept" };
+    }
+    const name = [line?.name, line?.memo]
+      .map((part) => String(part || "").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (!name) return { index, applied: false, reason: "empty" };
+    const matched = matchLineQuoteCostsV1(
+      [
+        {
+          name,
+          quantity: Number(line.quantity) > 0 ? Number(line.quantity) : 1,
+          unit: String(line.unit || "式"),
+          unitPrice: Number(line.unitPrice) || 0,
+        },
+      ],
+      catalog
+    )[0];
+    if (!matched || matched.costPrice == null) {
+      return { index, applied: false, reason: "none" };
+    }
+    return {
+      index,
+      applied: true,
+      reason: "filled",
+      costPrice: matched.costPrice,
+      recommendedVendor: matched.recommendedVendor,
+      matchedMasterName: matched.matchedMasterName,
+      matchKind: matched.matchKind,
+      priceBasisLabel: matched.priceBasisLabel,
     };
   });
 }

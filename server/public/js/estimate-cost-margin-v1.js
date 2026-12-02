@@ -6,7 +6,10 @@
  */
 
 const COST_LEAK_RE =
-  /推奨仕入先|採用最安|手残り粗利|粗利率|社内原価|利益率|原価未設定|粗利額|仕入原価|LINE画像|原価マスター|渡辺パイプ卸|watanabePrice|recommendedVendor|suggestedQuotePrice|costPrice|laborUnitPrice|subcontractUnitPrice|matchedMasterName|needsManualCost|staffCostOnly/i;
+  /推奨仕入先|採用最安|手残り粗利|粗利率|社内原価|利益率|原価未設定|原価未入力|仮利益率|類似品マスター|自動仮セット|粗利額|仕入原価|LINE画像|原価マスター|渡辺パイプ卸|watanabePrice|recommendedVendor|suggestedQuotePrice|costPrice|laborUnitPrice|subcontractUnitPrice|matchedMasterName|needsManualCost|staffCostOnly|costMatchKind|priceBasisLabel/i;
+
+export const UNSET_COST_BADGE = "⚠️ 原価未設定（仕入原価を入力してください）";
+export const SIMILAR_COST_BADGE = "🤖 類似品マスターから自動仮セット（要確認）";
 
 let catalog = [];
 let selectedCategory = "すべて";
@@ -108,6 +111,7 @@ export function summarizeJobMarginV1({ lines, discount, jobLabor, jobExpense }) 
       lineProfit: unsetCost ? null : lineProfit,
       lineRate: unsetCost ? null : lineRate,
       band: unsetCost ? { id: "unset", label: "原価未設定" } : band,
+      warningText: unsetCost ? UNSET_COST_BADGE : "",
       unsetCost,
       visible: Boolean(String(line.name || "").trim() || amount || materialAmount),
     };
@@ -131,6 +135,13 @@ export function summarizeJobMarginV1({ lines, discount, jobLabor, jobExpense }) 
     band,
     rows,
     unsetCostCount,
+    provisional: unsetCostCount > 0 && quoteExTax > 0,
+    headline:
+      quoteExTax <= 0
+        ? "明細を入れると粗利率を出します"
+        : unsetCostCount > 0
+          ? `原価未入力あり（仮利益率 ${grossProfitRate}%）`
+          : band.label,
   };
 }
 
@@ -140,16 +151,32 @@ function numAttr(value) {
   return Number.isFinite(n) ? String(n) : "";
 }
 
+function hasPositiveCost(value) {
+  if (value == null || value === "") return false;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0;
+}
+
 /**
- * 売価があるのに仕入原価が空の行。
- * 0円と空欄は分け、空欄は未設定にする。
+ * 売価が1円以上なのに仕入原価と外注費と行の人工が空か0円のとき、
+ * その行は原価未設定として緑の粗利100%表示にはしない。
  */
 export function isUnsetCostLine(line) {
   if (!line || line.staffCostOnly) return false;
-  if (!String(line.name || "").trim()) return false;
-  if (!(Number(line.unitPrice) > 0)) return false;
-  if (line.needsManualCost === true) return true;
-  return line.costPrice == null || line.costPrice === "";
+  const unit = Number(line.unitPrice);
+  const amount = Number(line.amount);
+  const sell =
+    (Number.isFinite(unit) && unit >= 1) || (Number.isFinite(amount) && amount >= 1);
+  if (!sell) return false;
+  return (
+    !hasPositiveCost(line.costPrice) &&
+    !hasPositiveCost(line.subcontractUnitPrice) &&
+    !hasPositiveCost(line.laborUnitPrice)
+  );
+}
+
+function isSimilarCostLine(line) {
+  return line?.costMatchKind === "similar" || line?.priceSource === "similar_master";
 }
 
 /** 明細カードの社内原価欄。お客様画面では空 */
@@ -174,7 +201,8 @@ export function staffLineCostHtml(line, index) {
     <label class="staff-vendor-label">推奨仕入先（社内）
       <input type="text" class="vendor-input" data-idx="${index}" value="${escapeHtml(line.recommendedVendor || "")}" placeholder="渡辺パイプ / ネット通販" />
     </label>
-    <p class="cost-unset-badge" data-cost-warn ${isUnsetCostLine(line) ? "" : "hidden"}>⚠️ 原価未設定（仕入原価を入力してください）</p>
+    <p class="cost-unset-badge" data-cost-warn ${isUnsetCostLine(line) ? "" : "hidden"}>${UNSET_COST_BADGE}</p>
+    ${isSimilarCostLine(line) && !isUnsetCostLine(line) ? `<p class="cost-similar-badge">${SIMILAR_COST_BADGE}</p>` : ""}
     ${line.staffCostOnly ? `<p class="cost-staff-only">社内原価のみ（帳票には出ません）</p>` : ""}
   </div>`;
 }
@@ -238,11 +266,14 @@ export function renderStaffMarginV1(summary) {
   const linesEl = $("internal-margin-lines");
   if (!summaryEl || !linesEl || isCustomerCostSurface()) return;
   const quiet = summary.quoteExTax <= 0;
-  const provisional = Number(summary.unsetCostCount) > 0;
+  const provisional = summary.provisional === true || Number(summary.unsetCostCount) > 0;
   const band = quiet
-    ? { id: "idle", label: "明細を入れると粗利率を出します" }
+    ? { id: "idle", label: summary.headline || "明細を入れると粗利率を出します" }
     : provisional
-      ? { id: "unset", label: "原価未設定あり・利益率は未確定" }
+      ? {
+          id: "unset",
+          label: summary.headline || `原価未入力あり（仮利益率 ${summary.grossProfitRate}%）`,
+        }
       : summary.band;
   summaryEl.innerHTML = `
     <div class="margin-band margin-band-${band.id}">
@@ -272,12 +303,15 @@ export function renderStaffMarginV1(summary) {
       </div>
       ${rows
         .map((row) => {
-          const thin = row.band.id === "thin" ? " is-thin" : "";
-          return `<div class="margin-line-row${thin}" role="row">
+          const tone = row.unsetCost ? " is-unset" : row.band.id === "thin" ? " is-thin" : "";
+          const profit = row.unsetCost
+            ? escapeHtml(row.warningText || UNSET_COST_BADGE)
+            : `${yen(row.lineProfit)}（${row.lineRate}%）`;
+          return `<div class="margin-line-row${tone}" role="row">
             <span>${escapeHtml(row.label)}</span>
             <span>${yen(row.materialAmount)}</span>
             <span>${escapeHtml(row.recommendedVendor || "—")}</span>
-            <span>${row.unsetCost ? "⚠️ 原価未設定" : `${yen(row.lineProfit)}（${row.lineRate}%）`}</span>
+            <span>${profit}</span>
           </div>`;
         })
         .join("")}
@@ -287,6 +321,12 @@ export function renderStaffMarginV1(summary) {
 
 function statusText(data) {
   if (!data) return "";
+  if (data.htmlRejected) {
+    return (
+      data.warning ||
+      "スプレッドシートが制限付きでHTMLを返したため、CSVを取得できませんでした。内蔵の主要部材で照合を続けます。"
+    );
+  }
   if (data.source === "sheet") return "スプレッドシートの最新を読み込みました。";
   if (data.source === "cache") {
     return data.warning || "直前に取得した原価マスターを表示しています。";
@@ -406,7 +446,7 @@ function closeModal() {
  * 原価マスターのモーダルと同期ボタンを結ぶ。
  * お客様のパスでは取得も表示もしない。
  */
-export function mountEstimateCostToolsV1({ getToken, toast, onAddLine, onRecalc }) {
+export function mountEstimateCostToolsV1({ getToken, toast, onAddLine, onRecalc, onMatchCurrentLines }) {
   if (mounted) return;
   mounted = true;
   if (isCustomerCostSurface()) {
@@ -441,11 +481,26 @@ export function mountEstimateCostToolsV1({ getToken, toast, onAddLine, onRecalc 
       if ($("cost-master-sync-status")) {
         $("cost-master-sync-status").textContent = statusText(data);
       }
-      toast(data.source === "sheet" ? "単価マスターを更新しました" : statusText(data));
+      if (data.htmlRejected) {
+        toast(statusText(data));
+      } else {
+        toast(data.source === "sheet" ? "単価マスターを更新しました" : statusText(data));
+      }
       renderCategories();
       refreshList();
     } catch (error) {
       toast(error.message || "同期に失敗しました");
+    }
+  });
+  $("btn-match-current-lines")?.addEventListener("click", async () => {
+    const button = $("btn-match-current-lines");
+    if (button) button.disabled = true;
+    try {
+      await onMatchCurrentLines?.();
+    } catch (error) {
+      toast(error?.message || "原価の自動照合に失敗しました");
+    } finally {
+      if (button) button.disabled = false;
     }
   });
   $("btn-close-cost-master")?.addEventListener("click", closeModal);

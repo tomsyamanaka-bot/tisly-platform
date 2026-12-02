@@ -36,6 +36,7 @@ costSheetMasterV1Router.get("/cost-items", ...auth, async (req: AuthedRequest, r
     stale: loaded.stale,
     warning: loaded.warning,
     sheetStatus: loaded.sheetStatus,
+    htmlRejected: loaded.htmlRejected === true,
     categories: listCostSheetCategoriesV1(loaded.items),
     count: items.length,
     items,

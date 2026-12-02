@@ -35,8 +35,8 @@ import {
   isUnsetCostLine,
   staffLineCostHtml,
   summarizeJobMarginV1,
-} from "./estimate-cost-margin-v1.js?v=cost-margin-v2";
-import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v2";
+} from "./estimate-cost-margin-v1.js?v=cost-margin-v3";
+import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v3";
 import {
   documentNasSaveSuccessMessage,
   documentNasPdfSaveSuccessMessage,
@@ -1909,15 +1909,20 @@ function masterPriceSourceLabel(src) {
 }
 
 function lineMasterMetricsHtml(it) {
-  if (isUnsetCostLine(it) || it?.staffCostOnly) return "";
-  if (!it?.priceSource && !it?.fromAiCandidate && !(it?.costPrice > 0)) return "";
+  if (it?.staffCostOnly || isUnsetCostLine(it)) return "";
+  const similar = it?.costMatchKind === "similar" || it?.priceSource === "similar_master";
+  if (!similar && !it?.priceSource && !it?.fromAiCandidate && !(it?.costPrice > 0)) return "";
   const qty = Number(it.quantity || 0);
   const sell = Number(it.unitPrice || 0);
   const cost = Number(it.costPrice || 0);
+  const sub = Number(it.subcontractUnitPrice || 0);
+  const labor = Number(it.laborUnitPrice || 0);
   const subtotal = qty * sell;
-  const gross = subtotal - qty * cost;
-  const rate = sell > 0 ? Math.round(((sell - cost) / sell) * 1000) / 10 : 0;
-  const source = masterPriceSourceLabel(it.priceSource);
+  const gross = subtotal - qty * (cost + sub + labor);
+  const rate = subtotal > 0 ? Math.round((gross / subtotal) * 1000) / 10 : 0;
+  const source = similar
+    ? "🤖 類似品マスターから自動仮セット（要確認）"
+    : masterPriceSourceLabel(it.priceSource);
   return `<div class="line-master-metrics">
     原価 ${yen(cost)} · 売価 ${yen(sell)} · 数量 ${qty} · 小計 ${yen(subtotal)} · 粗利 ${yen(gross)}（${rate}%）
     <span class="line-price-source">価格根拠：${escapeHtml(source)}</span>
@@ -2157,6 +2162,61 @@ function renderLines(items) {
 
 function readShuseiDiscount() {
   return Math.max(0, Math.round(Number($("shusei-discount")?.value || 0)));
+}
+
+/**
+ * いまの明細名を原価マスターと照合し、空欄の仕入原価だけ入れる。
+ * 手入力済みの原価と、売価・品名・数量は書き換えない。
+ */
+async function matchOpenLinesToCostMaster() {
+  recalcLocal();
+  const lines = currentLines.map((line, index) => ({
+    index,
+    name: String(line.name || ""),
+    memo: String(line.memo || ""),
+    quantity: line.quantity,
+    unit: line.unit,
+    unitPrice: line.unitPrice,
+    costPrice: line.costPrice ?? null,
+    staffCostOnly: line.staffCostOnly === true,
+  }));
+  const data = await api("/match-existing-lines", {
+    method: "POST",
+    body: JSON.stringify({ lines }),
+    label: "原価照合",
+    timeoutMs: 20000,
+  });
+  let filled = 0;
+  for (const match of data.matches || []) {
+    const line = currentLines[match.index];
+    if (!line || match.applied !== true || line.staffCostOnly) continue;
+    const cost = Number(line.costPrice);
+    const entered =
+      line.costPrice != null && line.costPrice !== "" && Number.isFinite(cost) && cost > 0;
+    if (entered) continue;
+    line.costPrice = match.costPrice;
+    line.needsManualCost = false;
+    line.recommendedVendor = match.recommendedVendor || line.recommendedVendor || "";
+    line.matchedMasterName = match.matchedMasterName || "";
+    line.costMatchKind = match.matchKind || "";
+    line.priceSource = match.matchKind === "similar" ? "similar_master" : "cost_sheet_exact";
+    filled += 1;
+  }
+  renderLines(currentLines);
+  if (data.htmlRejected) {
+    toast(
+      data.warning ||
+        "スプレッドシートがHTMLを返したため、内蔵の主要部材で照合しました"
+    );
+  }
+  const kept = (data.matches || []).filter((match) => match.reason === "kept").length;
+  if (filled > 0) {
+    toast(
+      `空欄の${filled}行へ原価マスターをセットしました${kept ? `（手入力${kept}行は維持）` : ""}`
+    );
+  } else {
+    toast("空欄の行に一致する原価はありませんでした");
+  }
 }
 
 function recalcLocal() {
@@ -3804,6 +3864,7 @@ async function init() {
     getToken: getCustomerToken,
     toast,
     onRecalc: () => recalcLocal(),
+    onMatchCurrentLines: () => matchOpenLinesToCostMaster(),
     onAddLine: (line) => {
       const onlyEmpty =
         currentLines.length === 1 &&

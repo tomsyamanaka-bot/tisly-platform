@@ -666,6 +666,22 @@
       line-height: 1.45;
     }
     .cost-unset-badge[hidden] { display: none !important; }
+    .cost-similar-badge {
+      margin: 0.45rem 0 0;
+      padding: 0.65rem 0.75rem;
+      border-radius: 12px;
+      background: #fff7ed;
+      color: #9a3412;
+      border: 2px solid #ea580c;
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .margin-line-row.is-unset {
+      background: #fff7ed;
+      border: 2px solid #ea580c;
+      color: #9a3412;
+    }
+    .margin-line-row.is-unset span:last-child { grid-column: 1 / -1; font-weight: 800; }
     .cost-staff-only {
       margin: 0.4rem 0 0;
       color: #1E3A8A;
@@ -737,9 +753,14 @@
     .cost-item-cat { display: inline-block; background: #1E3A8A; color: #fff; border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.72rem; }
     .cost-item-name { display: block; font-weight: 800; margin-top: 0.25rem; }
     .cost-item-maker, .cost-item-meta, .cost-item-vendor { display: block; font-size: 0.82rem; color: #334155; }
-    body.customer-zone .staff-cost-tools, body.customer-zone .cost-master-modal { display: none !important; }
+    body.customer-zone .staff-cost-tools,
+    body.customer-zone .cost-master-modal,
+    body.customer-zone .cost-unset-badge,
+    body.customer-zone .cost-similar-badge,
+    body.customer-zone .staff-cost-fields { display: none !important; }
     @media print {
-      .staff-cost-tools, .cost-master-modal, .internal-margin-panel { display: none !important; }
+      .staff-cost-tools, .cost-master-modal, .internal-margin-panel,
+      .cost-unset-badge, .cost-similar-badge, .staff-cost-fields { display: none !important; }
     }
   </style>
 </head>
@@ -924,6 +945,7 @@
         <div class="staff-cost-tools cost-master-toolbar">
           <button type="button" class="btn-main blue" id="btn-open-cost-master">📦 原価マスターから部材を追加</button>
           <button type="button" class="btn-main blue" id="btn-sync-cost-master">🔄 単価マスター最新同期</button>
+          <button type="button" class="btn-main blue" id="btn-match-current-lines">🔍 現在の明細を原価マスターと自動照合</button>
           <p id="cost-master-sync-status" class="section-hint" style="margin:0;"></p>
         </div>
         <div id="line-list"></div>
@@ -1158,6 +1180,6 @@
       <button type="button" class="btn-main blue" id="btn-close-line-quote">閉じる</button>
     </div>
   </div>
-  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v22"></script>
+  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v23"></script>
 </body>
 </html>

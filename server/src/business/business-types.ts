@@ -199,6 +199,10 @@ export interface EstimateLineItem {
   staffCostOnly?: boolean;
   /** LINE見積の読込で作った明細 */
   fromLineQuote?: boolean;
+  /** 社内だけ。型番一致か、類似品の仮セットか */
+  costMatchKind?: string;
+  /** 社内だけ。照合したマスター品名。帳票には出さない */
+  matchedMasterName?: string;
 }
 
 export interface Estimate {

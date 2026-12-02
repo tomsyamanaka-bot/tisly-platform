@@ -70,7 +70,7 @@ import { recordPdfShareLogV1, listPdfShareLogsForProjectV1 } from "../../project
 import { getMasterV1EstimateDraft } from "../../master/master-v1-draft-estimate-store.js";
 import { summarizeMasterPreviewPricing } from "../../master/master-v1-estimate-apply-service.js";
 import { parseEstimateLinesFromImageV1 } from "../../estimate/line-image-parse-v1.js";
-import { handleLineQuoteParseV1 } from "./line-quote-cost-v1.js";
+import { handleLineQuoteParseV1, handleMatchExistingLinesV1 } from "./line-quote-cost-v1.js";
 import {
   applyTomsMasterPricesToItemsV1,
   listTomsMasterItemsV1,
@@ -251,6 +251,19 @@ estimateV1Router.post("/parse-line-quote", ...estimateV1Auth, (req, res) => {
     res.status(400).json({
       ok: false,
       error: "解析エラーが発生しました。時間をおいて再試行してください。",
+    });
+  });
+});
+
+/**
+ * 開いている明細の空欄原価だけをマスターと照合する。
+ * 手入力済みの仕入原価と保存済み本文は書き換えない。
+ */
+estimateV1Router.post("/match-existing-lines", ...estimateV1Auth, (req, res) => {
+  handleMatchExistingLinesV1(req, res).catch(() => {
+    res.status(400).json({
+      ok: false,
+      error: "原価照合に失敗しました。時間をおいて再試行してください。",
     });
   });
 });

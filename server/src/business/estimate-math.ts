@@ -90,6 +90,11 @@ export function normalizeLineItems(
       memo: r.memo,
       fromAiCandidate: r.fromAiCandidate,
       priceSource: optionalText(r.priceSource),
+      matchedMasterName: optionalText(r.matchedMasterName),
+      costMatchKind:
+        r.costMatchKind === "similar" || r.costMatchKind === "exact"
+          ? r.costMatchKind
+          : undefined,
       orderTarget: r.orderTarget === true,
     };
   });

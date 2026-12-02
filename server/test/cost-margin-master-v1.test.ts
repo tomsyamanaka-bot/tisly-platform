@@ -1,17 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { calcTotals, normalizeLineItems } from "../src/business/estimate-math.js";
 import {
   calcJobMarginV1,
   customerPdfCostLeaksV1,
+  isUnsetJobCostLineV1,
   suggestQuoteFromCostV1,
 } from "../src/business/internal-margin-v1.js";
+import { summarizeJobMarginV1 } from "../public/js/estimate-cost-margin-v1.js";
 import { itemsToTomsLines } from "../src/business/toms-document-format.js";
 import { renderEstimateHtml } from "../src/business/pdf/estimate-template.js";
 import { renderInvoiceHtml } from "../src/business/pdf/invoice-template.js";
 import { buildTomsEstimateLineShareTextV1 } from "../src/estimate/toms-estimate-history-store-v1.js";
 import {
   canReadCostSheetMasterV1,
+  costSheetCsvUrlsV1,
+  fallbackCostSheetItemsV1,
   loadCostSheetItemsV1,
   parseCostSheetCsvV1,
   resetCostSheetCacheForTestsV1,
@@ -168,6 +173,94 @@ describe("社内粗利", () => {
   it("粗利35%の見積単価は原価÷0.65", () => {
     assert.equal(suggestQuoteFromCostV1(650), 1000);
   });
+
+  it("原価が空欄か0円の売価行は100%の確定利益にしない", () => {
+    const blank = calcJobMarginV1({
+      items: [
+        {
+          name: "カラーカメラ",
+          quantity: 1,
+          unitPrice: 30000,
+          amount: 30000,
+          costPrice: 0,
+          subcontractUnitPrice: 0,
+          laborUnitPrice: 0,
+        },
+      ],
+    });
+    assert.equal(isUnsetJobCostLineV1(blank.lines[0] ? {
+      name: "カラーカメラ",
+      unitPrice: 30000,
+      amount: 30000,
+      costPrice: null,
+    } : {}), true);
+    assert.equal(blank.lines[0].unsetCost, true);
+    assert.equal(blank.provisional, true);
+    assert.equal(blank.headline, "原価未入力あり（仮利益率 100%）");
+    assert.equal(blank.headline.includes("適正"), false);
+
+    const screen = summarizeJobMarginV1({
+      lines: [
+        {
+          name: "カラーカメラ",
+          quantity: 1,
+          unitPrice: 30000,
+          amount: 30000,
+          costPrice: 0,
+          subcontractUnitPrice: "",
+          laborUnitPrice: null,
+        },
+      ],
+      discount: 0,
+      jobLabor: 0,
+      jobExpense: 0,
+    });
+    assert.equal(screen.rows[0].unsetCost, true);
+    assert.equal(screen.rows[0].lineRate, null);
+    assert.equal(screen.rows[0].band.id, "unset");
+    assert.match(screen.rows[0].warningText, /原価未設定/);
+    assert.equal(screen.headline, "原価未入力あり（仮利益率 100%）");
+    assert.equal(screen.headline.includes("適正・高収益"), false);
+
+    const ready = summarizeJobMarginV1({
+      lines: [
+        {
+          name: "部材",
+          quantity: 1,
+          unitPrice: 100000,
+          amount: 100000,
+          costPrice: 60000,
+          subcontractUnitPrice: 0,
+          laborUnitPrice: 0,
+        },
+      ],
+      discount: 0,
+      jobLabor: 0,
+      jobExpense: 0,
+    });
+    assert.equal(ready.provisional, false);
+    assert.equal(ready.headline, "適正・高収益");
+    assert.equal(ready.rows[0].band.id, "high");
+  });
+
+  it("外注費だけ入っている行は原価未設定にしない", () => {
+    const margin = calcJobMarginV1({
+      items: [
+        {
+          name: "外注工事",
+          quantity: 1,
+          unitPrice: 10000,
+          amount: 10000,
+          costPrice: 0,
+          subcontractUnitPrice: 4000,
+          laborUnitPrice: 0,
+        },
+      ],
+    });
+    assert.equal(margin.lines[0].unsetCost, false);
+    assert.equal(margin.provisional, false);
+    assert.equal(margin.materialCost, 4000);
+  });
 });
 
 describe("帳票から原価を除外", () => {
@@ -198,6 +291,9 @@ describe("帳票から原価を除外", () => {
     for (const html of [estimateHtml, invoiceHtml]) {
       assert.equal(customerPdfCostLeaksV1(html).join(","), "");
       assert.equal(html.includes(SECRET_VENDOR), false);
+      assert.equal(html.includes("類似品マスター"), false);
+      assert.equal(html.includes("仮利益率"), false);
+      assert.equal(html.includes("原価未入力"), false);
       assert.equal(html.includes(String(SECRET_COST)), false);
       assert.equal(html.includes(String(SECRET_LABOR)), false);
       assert.match(html, /屋外防犯カメラ/);
@@ -284,6 +380,80 @@ describe("原価マスターCSV", () => {
     assert.ok(fallback.items.some((item) => item.category === "TiSLY・IoT"));
     assert.ok(fallback.items.some((item) => item.category === "電線・ケーブル"));
     assert.ok(fallback.warning.length > 0);
+  });
+
+  it("日本語シート名は符号化し、HTMLのときは内蔵部材へ戻す", async () => {
+    const urls = costSheetCsvUrlsV1();
+    assert.equal(urls[0].includes(encodeURIComponent("原価・仕入比較マスター")), true);
+    assert.equal(urls[0].includes("原価・仕入比較マスター"), false);
+    assert.match(urls[1], /export\?format=csv$/);
+    const seeded = fallbackCostSheetItemsV1();
+    assert.equal(
+      seeded.find((item) => item.name.includes("フルカラー防犯カメラ"))?.costPrice,
+      17300
+    );
+    assert.equal(
+      seeded.find((item) => item.name.includes("NVRビデオレコーダー"))?.costPrice,
+      19475
+    );
+    assert.equal(seeded.find((item) => item.name.includes("SkyHawk"))?.costPrice, 25800);
+
+    resetCostSheetCacheForTestsV1();
+    const html = "<!doctype html><html><body>sign in</body></html>";
+    const csv =
+      "name,category,unit,costPrice,suggestedQuotePrice\n" +
+      "二番目の部材,防犯カメラ,台,17300,26615\n";
+    const recovered = await loadCostSheetItemsV1({
+      refresh: true,
+      fetchImpl: (async (url: string) => {
+        if (String(url).includes("export?format=csv")) {
+          return new Response(csv, { status: 200, headers: { "content-type": "text/csv" } });
+        }
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }) as typeof fetch,
+    });
+    assert.equal(recovered.source, "sheet");
+    assert.equal(recovered.htmlRejected, false);
+    assert.equal(recovered.items[0].name, "二番目の部材");
+
+    resetCostSheetCacheForTestsV1();
+    const blocked = await loadCostSheetItemsV1({
+      refresh: true,
+      fetchImpl: (async () =>
+        new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        })) as typeof fetch,
+    });
+    assert.equal(blocked.source, "fallback");
+    assert.equal(blocked.htmlRejected, true);
+    assert.match(blocked.warning, /HTML/);
+    assert.ok(blocked.items.some((item) => item.costPrice === 17300));
+    assert.ok(blocked.items.some((item) => item.category === "TiSLY・IoT"));
+  });
+
+  it("見積と領収のHTMLに類似品バッジと原価を出さない", () => {
+    const estimate = estimateWithLeak();
+    estimate.items[0].memo = "🤖 類似品マスターから自動仮セット（要確認）";
+    estimate.items[0].costMatchKind = "similar";
+    (estimate.items[0] as { matchedMasterName?: string }).matchedMasterName =
+      "H.View 4K画質 フルカラー防犯カメラ";
+    const receipt = renderEstimateHtml(project as any, estimate as any, { mode: "receipt" });
+    assert.equal(receipt.includes("類似品マスター"), false);
+    assert.equal(receipt.includes(String(SECRET_COST)), false);
+    assert.equal(receipt.includes("仮利益率"), false);
+    assert.match(receipt, /領収/);
+    assert.match(receipt, /屋外防犯カメラ/);
+  });
+
+  it("見積画面に一括照合ボタンがあり、お客様画面のHTMLには無い", () => {
+    const html = fs.readFileSync(new URL("../public/estimate-v1.html", import.meta.url), "utf8");
+    assert.match(html, /btn-match-current-lines/);
+    assert.match(html, /現在の明細を原価マスターと自動照合/);
+    assert.match(html, /body\.customer-zone \.staff-cost-tools/);
+    const customer = fs.readFileSync(new URL("../public/customer-v1.html", import.meta.url), "utf8");
+    assert.equal(customer.includes("btn-match-current-lines"), false);
+    assert.equal(customer.includes("原価未入力あり"), false);
   });
 
   it("施主と閲覧者は原価マスターを読めない", () => {

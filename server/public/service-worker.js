@@ -18,7 +18,7 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2634-line-quote-cost";
+const SW_VERSION = "tisly-pwa-v2635-cost-unset-match";
 /* tisly-pwa-v2633-home-itabashi */
 /* tisly-pwa-v2632-cost-margin */
 /* tisly-pwa-v2623-ota-single-site */
@@ -102,7 +102,7 @@ const SW_VERSION = "tisly-pwa-v2634-line-quote-cost";
  * tisly-pwa-fieldops-v2489-outer-100v-light-label */
 const OFFLINE_CACHE = "tisly-pwa-shell-v2588-customer-site-fixed";
 const PRIORITY_CACHE = "tisly-pwa-priority-v2588-customer-site-fixed";
-const FIELD_OPS_CACHE = "tisly-pwa-fieldops-v2632-cost-margin";
+const FIELD_OPS_CACHE = "tisly-pwa-fieldops-v2635-cost-unset-match";
 const STAFF_FOCUS_CACHE = "tisly-staff-notify-focus";
 /* お客様ゾーンの互換トークン
  * customer-cache-v1.js / route-health.js が
