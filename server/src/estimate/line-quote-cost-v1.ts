@@ -8,7 +8,6 @@
 import { parseLineImageGeminiJsonV1 } from "./line-image-gemini-vision-v1.js";
 import {
   cleanEstimateLineNameV1,
-  parseEstimateLineTextRowV1,
   parseEstimateLinesFromImageV1,
 } from "./line-image-parse-v1.js";
 
@@ -24,6 +23,8 @@ export interface LineQuoteDraftV1 {
   quantity: number;
   unit: string;
   unitPrice: number;
+  /** LINE文に円の記載が無い。マスター売価は入れない */
+  sellPriceUnstated?: boolean;
 }
 
 export interface LineQuoteCatalogItemV1 {
@@ -35,6 +36,8 @@ export interface LineQuoteCatalogItemV1 {
   costPrice?: number | null;
   recommendedVendor?: string;
   memo?: string;
+  /** 見積単価目安。LINEの売価へは写さない */
+  suggestedQuotePrice?: number | null;
 }
 
 export interface LineQuoteMatchedItemV1 {
@@ -50,10 +53,14 @@ export interface LineQuoteMatchedItemV1 {
   lineProfit: number | null;
   lineRate: number | null;
   matchScore: number;
-  /** exact は型番か品名の一致。similar は単語からの仮セット */
-  matchKind: "exact" | "similar" | "none";
+  /** exact は型番一致。similar は類似品。labor は作業 */
+  matchKind: "exact" | "similar" | "none" | "labor";
   /** 類似品のときだけ社内画面へ出す確認文。帳票には出さない */
   priceBasisLabel: string;
+  /** 取付や撤去など、部材原価を付けない作業行 */
+  laborWork: boolean;
+  /** 文面に円が無く、売価は0のままにしたもの */
+  sellPriceUnstated: boolean;
 }
 
 export interface LineQuotePreviewV1 {
@@ -100,7 +107,52 @@ const SIGNALS: Array<{ id: string; weight: number; re: RegExp }> = [
 export const SIMILAR_COST_BADGE_V1 =
   "🤖 類似品マスターから自動仮セット（要確認）";
 
-export type CostMatchKindV1 = "exact" | "similar" | "none";
+/** 作業行。赤の原価未設定警告とは別の社内バッジ */
+export const LABOR_WORK_BADGE_V1 =
+  "🛠 作業・工賃項目（部材原価なし）";
+
+/** 円の記載が無い行。マスターの見積単価は入れない */
+export const UNSTATED_SELL_LABEL_V1 =
+  "売価 未記載（手入力またはマスター売価を適用）";
+
+export type CostMatchKindV1 = "exact" | "similar" | "none" | "labor";
+
+/**
+ * 取付・撤去・配線・施工費などの作業語。
+ * 品名に1つでもあれば部材原価は照合しない。
+ */
+const LABOR_WORK_WORDS_V1 = [
+  "取り付け",
+  "取り外し",
+  "諸経費",
+  "取付",
+  "撤去",
+  "調整",
+  "配線",
+  "施工",
+  "工事",
+  "手間",
+  "人工",
+  "設定",
+  "調査",
+  "養生",
+  "処分",
+  "運搬",
+  "出張",
+];
+
+/**
+ * 作業・役務・工賃の品名かを先に判定する。
+ * 末尾が費、または作業語が含まれる行が対象。
+ */
+export function isLaborWorkItemNameV1(name: string): boolean {
+  const core = String(name || "")
+    .replace(/[\s　]/g, "")
+    .replace(/[。．.、]+$/g, "");
+  if (!core) return false;
+  if (core.endsWith("費")) return true;
+  return LABOR_WORK_WORDS_V1.some((word) => core.includes(word));
+}
 
 function roundYen(value: number): number {
   return Math.max(0, Math.round(Number(value) || 0));
@@ -202,7 +254,7 @@ export function applyInclusiveUnitPricesV1<T extends LineQuoteDraftV1>(
 ): { items: T[]; adjusted: boolean; presentedTotal: number } {
   const drafted = items.map((item) => ({
     ...item,
-    unitPrice: Math.round(item.unitPrice / 1.1),
+    unitPrice: item.sellPriceUnstated ? 0 : Math.round(item.unitPrice / 1.1),
   }));
   const lineSum = items.reduce(
     (sum, item) => sum + Math.round(item.quantity * item.unitPrice),
@@ -226,7 +278,7 @@ function choosePresentedTotal(lineSum: number, targetIn?: number | null): number
  * 数量1の行を優先して端数を吸収する。
  */
 function tuneUnitPricesToExTax(
-  items: Array<{ quantity: number; unitPrice: number }>,
+  items: Array<{ quantity: number; unitPrice: number; sellPriceUnstated?: boolean }>,
   targetEx: number
 ): boolean {
   if (!items.length) return false;
@@ -234,6 +286,7 @@ function tuneUnitPricesToExTax(
   if (current() === targetEx) return true;
   const order = items
     .map((item, index) => ({ item, index }))
+    .filter((entry) => !entry.item.sellPriceUnstated)
     .sort((a, b) => {
       if (a.item.quantity === 1 && b.item.quantity !== 1) return -1;
       if (b.item.quantity === 1 && a.item.quantity !== 1) return 1;
@@ -288,17 +341,121 @@ function parseQuantityTail(work: string): {
   return null;
 }
 
-/** 1行を品名・数量・単位・単価へ分ける */
-export function parseLineQuoteRowV1(rawLine: string): LineQuoteDraftV1 | null {
-  let work = String(rawLine || "")
+interface QuotePieceV1 {
+  name: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  priceStated: boolean;
+  quantityExplicit: boolean;
+  unitExplicit: boolean;
+  priceOnly: boolean;
+  laborTail: boolean;
+}
+
+/** 全角空白と記号を読みやすい半角へ揃える */
+function normalizeQuoteLine(raw: string): string {
+  return String(raw || "")
     .replace(/[\u200b\ufeff]/g, "")
+    .replace(/[　]/g, " ")
+    .replace(/[，]/g, ",")
     .replace(/[・･]/g, " ")
     .replace(/^[\-*●○]\s*/, "")
     .replace(/^\d{1,2}[.\)、]\s*/, "")
+    .replace(/\s+/g, " ")
     .trim();
-  if (!work || work.length < 2) return null;
-  if (SKIP_LINE.test(work) || HEADER_LINE.test(work)) return null;
-  if (/^\d{1,2}:\d{2}$/.test(work)) return null;
+}
+
+function isSkippableQuoteRow(row: string): boolean {
+  if (!row || row.length < 2) return true;
+  if (SKIP_LINE.test(row) || HEADER_LINE.test(row)) return true;
+  if (/^\d{1,2}:\d{2}$/.test(row)) return true;
+  return false;
+}
+
+/**
+ * 続き行の品名が配線や取付だけのとき真。
+ * 室内カメラのような部材名は続き行にしない。
+ */
+function isLaborTailName(name: string): boolean {
+  let rest = String(name || "").replace(/[\s　()（）]/g, "");
+  if (!rest) return false;
+  const words = [...LABOR_WORK_WORDS_V1, "費"];
+  let guard = 0;
+  while (rest && guard < 12) {
+    const hit = words.find((word) => rest.startsWith(word));
+    if (!hit) return false;
+    rest = rest.slice(hit.length);
+    guard += 1;
+  }
+  return rest.length === 0;
+}
+
+/** 会話の名前を明細にしない。機器か作業の語がある行だけ残す */
+function looksLikeQuoteItem(name: string): boolean {
+  if (isLaborWorkItemNameV1(name)) return true;
+  if (
+    /カメラ|レコーダ|録画|HDD|ハードディスク|NVR|ケーブル|管|盤|ブレーカ|スイッチ|ボックス|照明|コンセント|ハブ|モニター|センサー/i.test(
+      name
+    )
+  ) {
+    return true;
+  }
+  if (/\d+(?:\.\d+)?\s*(?:TB|GB|CH|ch|mm|sq|心)/i.test(name)) return true;
+  if (modelTokens(name).length > 0) return true;
+  return false;
+}
+
+/** 台で数える機器。作業行には当てない */
+function deviceUnit(name: string): string | null {
+  if (isLaborWorkItemNameV1(name)) return null;
+  if (/HDD|ハードディスク|レコーダ|録画機|カメラ|NVR/i.test(name)) return "台";
+  return null;
+}
+
+function pieceFrom(
+  partial: Omit<QuotePieceV1, "laborTail"> & { laborTail?: boolean }
+): QuotePieceV1 {
+  const name = cleanEstimateLineNameV1(partial.name);
+  return {
+    ...partial,
+    name,
+    laborTail: partial.laborTail ?? isLaborTailName(name),
+  };
+}
+
+/**
+ * 1行を品名・数量・金額の断片へ分ける。
+ * 金額が無い行も捨てず、円未記載として残す。
+ */
+function parseQuotePiece(rawLine: string): QuotePieceV1 | null {
+  const work = normalizeQuoteLine(rawLine);
+  if (isSkippableQuoteRow(work)) return null;
+  if (TOTAL_LINE.test(work)) return null;
+
+  const priceOnly = work.match(
+    new RegExp(
+      `^(?:¥|￥)?\\s*([\\d,]{2,})\\s*円?(?:\\s*[x×✕]\\s*(\\d+(?:\\.\\d+)?)\\s*(${UNIT_WORD})?)?\\s*$`,
+      "i"
+    )
+  );
+  if (priceOnly) {
+    const unitPrice = parsePriceToken(priceOnly[1]);
+    if (unitPrice == null) return null;
+    const times = priceOnly[2];
+    const unitRaw = priceOnly[3] || "";
+    return pieceFrom({
+      name: "",
+      quantity: times ? Number(times) : 1,
+      unit: unitRaw ? normalizeUnit(unitRaw) : "式",
+      unitPrice,
+      priceStated: true,
+      quantityExplicit: Boolean(times),
+      unitExplicit: Boolean(unitRaw),
+      priceOnly: true,
+      laborTail: false,
+    });
+  }
 
   const timesPrice = work.match(
     new RegExp(
@@ -309,41 +466,185 @@ export function parseLineQuoteRowV1(rawLine: string): LineQuoteDraftV1 | null {
   if (timesPrice) {
     const unitPrice = parsePriceToken(timesPrice[2]);
     const name = cleanEstimateLineNameV1(timesPrice[1]);
-    if (unitPrice == null || !name) return null;
-    return {
+    if (unitPrice == null || name.length < 1) return null;
+    const unitRaw = timesPrice[4] || "";
+    return pieceFrom({
       name,
       quantity: Number(timesPrice[3]) || 1,
-      unit: normalizeUnit(timesPrice[4] || "式"),
+      unit: unitRaw ? normalizeUnit(unitRaw) : "式",
       unitPrice,
-    };
+      priceStated: true,
+      quantityExplicit: true,
+      unitExplicit: Boolean(unitRaw),
+      priceOnly: false,
+    });
   }
 
   const price = work.match(/((?:¥|￥)\s*[\d,]+|[\d,]{3,})\s*円?\s*$/);
   if (price && price.index != null) {
     const unitPrice = parsePriceToken(price[1]);
-    const head = parseQuantityTail(work.slice(0, price.index).trim());
-    const name = cleanEstimateLineNameV1(head?.name || work.slice(0, price.index));
-    if (unitPrice != null && name && name.length >= 2 && !HEADER_LINE.test(name)) {
-      return {
+    const headText = work.slice(0, price.index).trim();
+    const head = parseQuantityTail(headText);
+    const name = cleanEstimateLineNameV1(head?.name || headText);
+    if (unitPrice != null && name.length >= 1 && !HEADER_LINE.test(name)) {
+      return pieceFrom({
         name,
         quantity: head?.quantity && head.quantity > 0 ? head.quantity : 1,
         unit: head?.unit || "式",
         unitPrice,
-      };
+        priceStated: true,
+        quantityExplicit: Boolean(head?.quantity),
+        unitExplicit: Boolean(head?.unit),
+        priceOnly: false,
+      });
     }
   }
 
-  const fallback = parseEstimateLineTextRowV1(work);
-  if (!fallback || !(fallback.unitPrice > 0)) return null;
+  const spaced = parseQuantityTail(work);
+  if (spaced && spaced.name.length >= 1) {
+    return pieceFrom({
+      name: spaced.name,
+      quantity: spaced.quantity > 0 ? spaced.quantity : 1,
+      unit: spaced.unit,
+      unitPrice: 0,
+      priceStated: false,
+      quantityExplicit: true,
+      unitExplicit: true,
+      priceOnly: false,
+    });
+  }
+
+  const compact = work.match(
+    new RegExp(`^(.+?)(?<![0-9A-Za-z])(\\d{1,4})(${UNIT_WORD})$`, "i")
+  );
+  if (compact) {
+    const name = cleanEstimateLineNameV1(compact[1]);
+    if (name.length >= 1) {
+      return pieceFrom({
+        name,
+        quantity: Number(compact[2]) || 1,
+        unit: normalizeUnit(compact[3]),
+        unitPrice: 0,
+        priceStated: false,
+        quantityExplicit: true,
+        unitExplicit: true,
+        priceOnly: false,
+      });
+    }
+  }
+
+  const name = cleanEstimateLineNameV1(work);
+  if (name.length < 2 || HEADER_LINE.test(name)) return null;
+  return pieceFrom({
+    name,
+    quantity: 1,
+    unit: "式",
+    unitPrice: 0,
+    priceStated: false,
+    quantityExplicit: false,
+    unitExplicit: false,
+    priceOnly: false,
+  });
+}
+
+function joinQuoteNames(head: string, tail: string): string {
+  const left = cleanEstimateLineNameV1(head);
+  const right = cleanEstimateLineNameV1(tail);
+  if (!right) return left;
+  if (!left) return right;
+  if (left.endsWith(right)) return left;
+  return `${left} ${right}`;
+}
+
+/**
+ * 品名行の次が金額だけの行、または配線などの
+ * 作業語と金額の行なら、1明細へ結合してよい。
+ */
+function shouldAttachQuotePair(head: QuotePieceV1, next: QuotePieceV1): boolean {
+  if (head.priceStated || !next.priceStated) return false;
+  if (next.priceOnly || next.laborTail) return true;
+  return false;
+}
+
+function draftFromPiece(
+  name: string,
+  quantity: number,
+  unit: string,
+  unitPrice: number,
+  priceStated: boolean
+): LineQuoteDraftV1 {
+  const cleanName = cleanEstimateLineNameV1(name);
+  const qty = quantity > 0 ? quantity : 1;
   return {
-    name: fallback.name,
-    quantity: fallback.quantity || 1,
-    unit: fallback.unit || "式",
-    unitPrice: fallback.unitPrice,
+    name: cleanName,
+    quantity: qty,
+    unit: unit || deviceUnit(cleanName) || "式",
+    unitPrice: priceStated ? roundYen(unitPrice) : 0,
+    sellPriceUnstated: !priceStated,
   };
 }
 
-/** 複数行のLINE文から明細と提示合計を読む */
+/** 数量だけの行は機器なら台、作業なら式にする */
+function finalizeStandalonePiece(piece: QuotePieceV1): LineQuoteDraftV1 | null {
+  const name = piece.priceOnly ? "" : piece.name;
+  if (!name) return null;
+  const unit = piece.unitExplicit
+    ? piece.unit
+    : deviceUnit(name) || "式";
+  const quantity = piece.quantityExplicit ? piece.quantity : 1;
+  return draftFromPiece(name, quantity, unit, piece.unitPrice, piece.priceStated);
+}
+
+/**
+ * 上の行の場所や台数と、下の行の金額を1つにする。
+ * 下の行に×数量があれば、その数量と単位を使う。
+ */
+function mergeQuotePair(head: QuotePieceV1, next: QuotePieceV1): LineQuoteDraftV1 | null {
+  const name =
+    next.laborTail && next.name
+      ? joinQuoteNames(head.name, next.name)
+      : head.name || next.name;
+  if (!name) return null;
+  let quantity = 1;
+  let unit = "式";
+  if (next.quantityExplicit) {
+    quantity = next.quantity;
+    unit = next.unitExplicit ? next.unit : head.unitExplicit ? head.unit : "式";
+  } else if (head.quantityExplicit) {
+    quantity = head.quantity;
+    unit = head.unitExplicit ? head.unit : deviceUnit(name) || "式";
+  }
+  const priceStated = next.priceStated || head.priceStated;
+  const unitPrice = next.priceStated ? next.unitPrice : head.unitPrice;
+  return draftFromPiece(name, quantity, unit, unitPrice, priceStated);
+}
+
+function rememberQuoteDraft(
+  items: LineQuoteDraftV1[],
+  seen: Set<string>,
+  draft: LineQuoteDraftV1 | null
+): void {
+  if (!draft?.name) return;
+  const key = `${draft.name}|${draft.quantity}|${draft.unit}|${draft.unitPrice}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  items.push(draft);
+}
+
+/** 1行を品名・数量・単位・単価へ分ける */
+export function parseLineQuoteRowV1(rawLine: string): LineQuoteDraftV1 | null {
+  const piece = parseQuotePiece(rawLine);
+  if (!piece || piece.priceOnly) return null;
+  if (!piece.priceStated && !piece.quantityExplicit && !looksLikeQuoteItem(piece.name)) {
+    return null;
+  }
+  return finalizeStandalonePiece(piece);
+}
+
+/**
+ * 複数行のLINE文から明細と提示合計を読む。
+ * 品名行と次の金額行は1明細にし、同じ行は再抽出しない。
+ */
 export function parseLineQuoteTextV1(text: string): {
   items: LineQuoteDraftV1[];
   presentedTotal: number | null;
@@ -351,23 +652,37 @@ export function parseLineQuoteTextV1(text: string): {
   const rows = String(text || "")
     .replace(/\r\n/g, "\n")
     .split(/\n+/)
-    .map((row) => row.trim())
-    .filter(Boolean);
+    .map((row) => normalizeQuoteLine(row))
+    .filter((row) => row && !isSkippableQuoteRow(row));
   const items: LineQuoteDraftV1[] = [];
   let presentedTotal: number | null = null;
   const seen = new Set<string>();
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
     const total = row.match(TOTAL_LINE);
     if (total) {
       presentedTotal = parsePriceToken(total[1]);
       continue;
     }
-    const parsed = parseLineQuoteRowV1(row);
-    if (!parsed) continue;
-    const key = `${parsed.name}|${parsed.quantity}|${parsed.unit}|${parsed.unitPrice}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(parsed);
+    const piece = parseQuotePiece(row);
+    if (!piece) continue;
+    const nextRow = rows[i + 1];
+    const nextTotal = nextRow ? nextRow.match(TOTAL_LINE) : null;
+    const next = nextRow && !nextTotal ? parseQuotePiece(nextRow) : null;
+    if (next && shouldAttachQuotePair(piece, next)) {
+      rememberQuoteDraft(items, seen, mergeQuotePair(piece, next));
+      i += 1;
+      continue;
+    }
+    if (piece.priceOnly) continue;
+    if (
+      !piece.priceStated &&
+      !piece.quantityExplicit &&
+      !looksLikeQuoteItem(piece.name)
+    ) {
+      continue;
+    }
+    rememberQuoteDraft(items, seen, finalizeStandalonePiece(piece));
   }
   return { items, presentedTotal };
 }
@@ -624,6 +939,28 @@ export function matchLineQuoteCostsV1(
   catalog: LineQuoteCatalogItemV1[]
 ): LineQuoteMatchedItemV1[] {
   return items.map((item) => {
+    const sellPriceUnstated = item.sellPriceUnstated === true;
+    const unitPrice = sellPriceUnstated ? 0 : roundYen(item.unitPrice);
+    if (isLaborWorkItemNameV1(item.name)) {
+      return {
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit,
+        unitPrice,
+        amount: Math.round(item.quantity * unitPrice),
+        costPrice: null,
+        recommendedVendor: "",
+        matchedMasterName: "",
+        needsManualCost: false,
+        lineProfit: null,
+        lineRate: null,
+        matchScore: 0,
+        matchKind: "labor" as const,
+        priceBasisLabel: LABOR_WORK_BADGE_V1,
+        laborWork: true,
+        sellPriceUnstated,
+      };
+    }
     const resolved = resolveCostMasterMatchV1(item.name, catalog || []);
     const masterCost = Number(resolved.item?.costPrice);
     const accepted =
@@ -632,12 +969,14 @@ export function matchLineQuoteCostsV1(
       Number.isFinite(masterCost) &&
       masterCost > 0;
     const costPrice = accepted ? roundYen(masterCost) : null;
-    const money = economics(item.quantity, item.unitPrice, costPrice);
+    const money = sellPriceUnstated
+      ? { amount: 0, lineProfit: null, lineRate: null }
+      : economics(item.quantity, unitPrice, costPrice);
     return {
       name: item.name,
       quantity: item.quantity,
       unit: item.unit,
-      unitPrice: roundYen(item.unitPrice),
+      unitPrice,
       amount: money.amount,
       costPrice,
       recommendedVendor: accepted
@@ -651,6 +990,8 @@ export function matchLineQuoteCostsV1(
       matchKind: accepted ? resolved.kind : "none",
       priceBasisLabel:
         accepted && resolved.kind === "similar" ? SIMILAR_COST_BADGE_V1 : "",
+      laborWork: false,
+      sellPriceUnstated,
     };
   });
 }
@@ -668,7 +1009,7 @@ export interface ExistingLineMatchInputV1 {
 export interface ExistingLineMatchV1 {
   index: number;
   applied: boolean;
-  reason: "kept" | "empty" | "none" | "filled";
+  reason: "kept" | "empty" | "none" | "filled" | "labor";
   costPrice?: number;
   recommendedVendor?: string;
   matchedMasterName?: string;
@@ -714,6 +1055,15 @@ export function matchExistingLinesV1(
       ],
       catalog
     )[0];
+    if (matched?.laborWork || matched?.matchKind === "labor") {
+      return {
+        index,
+        applied: false,
+        reason: "labor",
+        matchKind: "labor",
+        priceBasisLabel: LABOR_WORK_BADGE_V1,
+      };
+    }
     if (!matched || matched.costPrice == null) {
       return { index, applied: false, reason: "none" };
     }
@@ -812,13 +1162,14 @@ function draftsFromVisionItems(
   const out: LineQuoteDraftV1[] = [];
   for (const item of items || []) {
     const name = cleanEstimateLineNameV1(String(item?.name || ""));
-    const unitPrice = roundYen(Number(item?.unitPrice) || 0);
-    if (!name || !(unitPrice > 0)) continue;
+    const stated = roundYen(Number(item?.unitPrice) || 0);
+    if (!name) continue;
     out.push({
       name,
       quantity: Number(item?.quantity) > 0 ? Number(item.quantity) : 1,
       unit: normalizeUnit(String(item?.unit || "式")),
-      unitPrice,
+      unitPrice: stated > 0 ? stated : 0,
+      sellPriceUnstated: !(stated > 0),
     });
   }
   return out;
@@ -901,23 +1252,27 @@ async function draftsFromImage(image: LineQuoteImageInputV1): Promise<{
 }> {
   const warnings: string[] = [];
   if (image.visionOverride) {
-    const fromItems = draftsFromVisionItems(image.visionOverride.items || []);
     const fromText = parseLineQuoteTextV1(image.visionOverride.rawText || "").items;
-    return { items: fromItems.length ? fromItems : fromText, warnings };
+    if (fromText.length) return { items: fromText, warnings };
+    return {
+      items: draftsFromVisionItems(image.visionOverride.items || []),
+      warnings,
+    };
   }
   const parsed = await parseEstimateLinesFromImageV1({
     imageBase64: image.imageBase64,
     fileName: image.fileName,
     ocrText: image.ocrText,
   });
-  const fromVision = parsed.items
-    .filter((item) => item.unitPrice > 0)
-    .map((item) => ({
-      name: item.name,
-      quantity: item.quantity || 1,
-      unit: item.unit || "式",
-      unitPrice: item.unitPrice,
-    }));
+  const fromText = parseLineQuoteTextV1(parsed.rawText || image.ocrText || "").items;
+  if (fromText.length) return { items: fromText, warnings };
+  const fromVision = parsed.items.map((item) => ({
+    name: item.name,
+    quantity: item.quantity || 1,
+    unit: item.unit || "式",
+    unitPrice: item.unitPrice > 0 ? item.unitPrice : 0,
+    sellPriceUnstated: !(item.unitPrice > 0),
+  }));
   if (fromVision.length) return { items: fromVision, warnings };
   if (image.imageBase64) {
     const openAiItems = await readOpenAiLineImageV1(image.imageBase64);

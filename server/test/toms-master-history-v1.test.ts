@@ -113,18 +113,19 @@ describe("toms-estimate-history-v1 unit", () => {
 });
 
 describe("line-image + toms master 連携", () => {
-  it("OCRで単価0のVVFにマスター単価を補完する", async () => {
+  it("金額の無い行へマスター売価を自動で入れない", async () => {
     const result = await parseEstimateLinesFromImageV1({
       ocrText: "ケーブル VVF2.0mm-2C 41m\n施工費 20,000円",
     });
     const vvf = result.items.find((i) => /VVF/i.test(i.name));
     assert.ok(vvf);
     assert.equal(vvf.quantity, 41);
-    assert.ok(vvf.unitPrice > 0);
+    assert.equal(vvf.unitPrice, 0);
     const labor = result.items.find((i) => i.name === "施工費");
     assert.equal(labor?.unitPrice, 20000);
-    assert.ok(
-      result.warnings.some((w) => /TOMSマスター単価/.test(w))
+    assert.equal(
+      result.warnings.some((w) => /TOMSマスター単価/.test(w)),
+      false
     );
   });
 });
@@ -220,7 +221,7 @@ describe("toms-master/history API + UI", () => {
     assert.match(html.text, /btn-toms-blast-save/);
     assert.match(html.text, /tab-toms-history/);
     assert.match(html.text, /toms-history-list/);
-    assert.match(html.text, /estimate-ui-v22/);
+    assert.match(html.text, /estimate-ui-v24/);
 
     const js = await request(app).get("/js/estimate-v1.js");
     assert.equal(js.status, 200);

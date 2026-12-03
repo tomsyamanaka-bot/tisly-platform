@@ -666,6 +666,32 @@
       line-height: 1.45;
     }
     .cost-unset-badge[hidden] { display: none !important; }
+    .cost-labor-badge {
+      margin: 0.45rem 0 0;
+      padding: 0.65rem 0.75rem;
+      border-radius: 12px;
+      background: #1E3A8A;
+      color: #fff;
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .cost-labor-badge[hidden] { display: none !important; }
+    .sell-unstated-badge {
+      margin: 0.35rem 0 0;
+      padding: 0.55rem 0.7rem;
+      border-radius: 12px;
+      background: #eff6ff;
+      color: #1E3A8A;
+      border: 2px solid #1E3A8A;
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .margin-band-labor { background: #1E3A8A; }
+    .margin-line-row.is-labor {
+      background: #eff6ff;
+      border: 2px solid #1E3A8A;
+      color: #1E3A8A;
+    }
     .cost-similar-badge {
       margin: 0.45rem 0 0;
       padding: 0.65rem 0.75rem;
@@ -757,10 +783,13 @@
     body.customer-zone .cost-master-modal,
     body.customer-zone .cost-unset-badge,
     body.customer-zone .cost-similar-badge,
+    body.customer-zone .cost-labor-badge,
+    body.customer-zone .sell-unstated-badge,
     body.customer-zone .staff-cost-fields { display: none !important; }
     @media print {
       .staff-cost-tools, .cost-master-modal, .internal-margin-panel,
-      .cost-unset-badge, .cost-similar-badge, .staff-cost-fields { display: none !important; }
+      .cost-unset-badge, .cost-similar-badge, .cost-labor-badge,
+      .sell-unstated-badge, .staff-cost-fields { display: none !important; }
     }
   </style>
 </head>

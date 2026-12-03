@@ -33,10 +33,13 @@ import {
   renderStaffMarginV1,
   setJobCostInputs,
   isUnsetCostLine,
+  isLaborWorkLine,
+  isLaborWorkNameV1,
   staffLineCostHtml,
   summarizeJobMarginV1,
-} from "./estimate-cost-margin-v1.js?v=cost-margin-v3";
-import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v3";
+  UNSTATED_SELL_LABEL,
+} from "./estimate-cost-margin-v1.js?v=cost-margin-v4";
+import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v4";
 import {
   mountEstimateAbbreviationPasteV1,
   SURVEY_ABBR_ESTIMATE_KEY,
@@ -2022,7 +2025,8 @@ function masterPriceSourceLabel(src) {
 }
 
 function lineMasterMetricsHtml(it) {
-  if (it?.staffCostOnly || isUnsetCostLine(it)) return "";
+  if (it?.staffCostOnly || isUnsetCostLine(it) || isLaborWorkLine(it)) return "";
+  if (it?.sellPriceUnstated && !(Number(it.unitPrice) > 0)) return "";
   const similar = it?.costMatchKind === "similar" || it?.priceSource === "similar_master";
   if (!similar && !it?.priceSource && !it?.fromAiCandidate && !(it?.costPrice > 0)) return "";
   const qty = Number(it.quantity || 0);
@@ -2257,6 +2261,7 @@ function renderLines(items) {
           <div class="line-amount-display">${yen((it.quantity || 0) * (it.unitPrice || 0))}</div>
         </div>
       </div>
+      ${it.sellPriceUnstated && !(Number(it.unitPrice) > 0) ? `<p class="sell-unstated-badge">${escapeHtml(UNSTATED_SELL_LABEL)}</p>` : ""}
       <label class="line-order-target"><input type="checkbox" class="order-target-input" data-idx="${i}" ${it.orderTarget ? "checked" : ""} /> 発注対象</label>
       ${lineMasterMetricsHtml(it)}
       ${staffLineCostHtml(it, i)}
@@ -2302,7 +2307,19 @@ async function matchOpenLinesToCostMaster() {
   let filled = 0;
   for (const match of data.matches || []) {
     const line = currentLines[match.index];
-    if (!line || match.applied !== true || line.staffCostOnly) continue;
+    if (!line || line.staffCostOnly) continue;
+    if (match.reason === "labor" || match.matchKind === "labor") {
+      line.laborWork = true;
+      line.needsManualCost = false;
+      line.costMatchKind = "labor";
+      line.priceSource = "labor_work";
+      const enteredCost = Number(line.costPrice);
+      const entered =
+        line.costPrice != null && line.costPrice !== "" && Number.isFinite(enteredCost) && enteredCost > 0;
+      if (!entered) line.costPrice = null;
+      continue;
+    }
+    if (match.applied !== true) continue;
     const cost = Number(line.costPrice);
     const entered =
       line.costPrice != null && line.costPrice !== "" && Number.isFinite(cost) && cost > 0;
@@ -2346,6 +2363,17 @@ function recalcLocal() {
       currentLines[i].name = parsed.name;
       currentLines[i].memo = parsed.memo;
       currentLines[i].orderTarget = orderTarget;
+      const laborName = isLaborWorkNameV1(parsed.name);
+      currentLines[i].laborWork = laborName;
+      if (laborName) {
+        currentLines[i].needsManualCost = false;
+        currentLines[i].costMatchKind = "labor";
+        currentLines[i].priceSource = "labor_work";
+      } else if (currentLines[i].costMatchKind === "labor") {
+        currentLines[i].costMatchKind = "";
+        if (currentLines[i].priceSource === "labor_work") currentLines[i].priceSource = "";
+      }
+      if (price > 0) currentLines[i].sellPriceUnstated = false;
       if (currentLines[i].staffCostOnly && price > 0) {
         currentLines[i].staffCostOnly = false;
       } else if (currentLines[i].staffCostOnly) {

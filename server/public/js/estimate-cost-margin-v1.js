@@ -6,10 +6,49 @@
  */
 
 const COST_LEAK_RE =
-  /推奨仕入先|採用最安|手残り粗利|粗利率|社内原価|利益率|原価未設定|原価未入力|仮利益率|類似品マスター|自動仮セット|粗利額|仕入原価|LINE画像|原価マスター|渡辺パイプ卸|watanabePrice|recommendedVendor|suggestedQuotePrice|costPrice|laborUnitPrice|subcontractUnitPrice|matchedMasterName|needsManualCost|staffCostOnly|costMatchKind|priceBasisLabel/i;
+  /推奨仕入先|採用最安|手残り粗利|粗利率|社内原価|利益率|原価未設定|原価未入力|仮利益率|類似品マスター|自動仮セット|粗利額|仕入原価|LINE画像|原価マスター|渡辺パイプ卸|作業・工賃項目|部材原価なし|売価 未記載|作業・工賃の原価は任意|watanabePrice|recommendedVendor|suggestedQuotePrice|costPrice|laborUnitPrice|subcontractUnitPrice|matchedMasterName|needsManualCost|staffCostOnly|costMatchKind|priceBasisLabel|laborWork|sellPriceUnstated/i;
 
 export const UNSET_COST_BADGE = "⚠️ 原価未設定（仕入原価を入力してください）";
 export const SIMILAR_COST_BADGE = "🤖 類似品マスターから自動仮セット（要確認）";
+export const LABOR_WORK_BADGE = "🛠 作業・工賃項目（部材原価なし）";
+export const UNSTATED_SELL_LABEL = "売価 未記載（手入力またはマスター売価を適用）";
+
+/** サーバーの作業語と同じ。末尾の費も作業行にする */
+const LABOR_WORK_WORDS = [
+  "取り付け",
+  "取り外し",
+  "諸経費",
+  "取付",
+  "撤去",
+  "調整",
+  "配線",
+  "施工",
+  "工事",
+  "手間",
+  "人工",
+  "設定",
+  "調査",
+  "養生",
+  "処分",
+  "運搬",
+  "出張",
+];
+
+export function isLaborWorkNameV1(name) {
+  const core = String(name || "")
+    .replace(/[\s　]/g, "")
+    .replace(/[。．.、]+$/g, "");
+  if (!core) return false;
+  if (core.endsWith("費")) return true;
+  return LABOR_WORK_WORDS.some((word) => core.includes(word));
+}
+
+export function isLaborWorkLine(line) {
+  if (!line) return false;
+  if (line.laborWork === true) return true;
+  if (line.costMatchKind === "labor" || line.priceSource === "labor_work") return true;
+  return isLaborWorkNameV1(line.name);
+}
 
 let catalog = [];
 let selectedCategory = "すべて";
@@ -86,16 +125,25 @@ export function summarizeJobMarginV1({ lines, discount, jobLabor, jobExpense }) 
   const expenseCost = roundMoney(jobExpense);
   let materialCost = 0;
   let unsetCostCount = 0;
+  let laborOpenCount = 0;
   const rows = items.map((line, index) => {
     const quantity = money(line.quantity);
     const amount = money(line.amount);
     const unsetCost = isUnsetCostLine(line);
+    const laborOpen =
+      isLaborWorkLine(line) &&
+      !unsetCost &&
+      ((Number.isFinite(Number(line.unitPrice)) && Number(line.unitPrice) >= 1) ||
+        (Number.isFinite(amount) && amount >= 1)) &&
+      !hasPositiveCost(line.costPrice) &&
+      !hasPositiveCost(line.subcontractUnitPrice) &&
+      !hasPositiveCost(line.laborUnitPrice);
     if (unsetCost) unsetCostCount += 1;
-    const materialAmount = unsetCost
-      ? 0
-      : yenTimesQty(line.costPrice, quantity) +
-        yenTimesQty(line.subcontractUnitPrice, quantity) +
-        yenTimesQty(line.laborUnitPrice, quantity);
+    if (laborOpen) laborOpenCount += 1;
+    const materialAmount =
+      yenTimesQty(line.costPrice, quantity) +
+      yenTimesQty(line.subcontractUnitPrice, quantity) +
+      yenTimesQty(line.laborUnitPrice, quantity);
     materialCost += materialAmount;
     const lineProfit = amount - materialAmount;
     const lineRate = roundRate(lineProfit, amount);
@@ -108,11 +156,16 @@ export function summarizeJobMarginV1({ lines, discount, jobLabor, jobExpense }) 
       amount,
       materialAmount,
       recommendedVendor: String(line.recommendedVendor || ""),
-      lineProfit: unsetCost ? null : lineProfit,
-      lineRate: unsetCost ? null : lineRate,
-      band: unsetCost ? { id: "unset", label: "原価未設定" } : band,
-      warningText: unsetCost ? UNSET_COST_BADGE : "",
+      lineProfit: unsetCost || laborOpen ? null : lineProfit,
+      lineRate: unsetCost || laborOpen ? null : lineRate,
+      band: unsetCost
+        ? { id: "unset", label: "原価未設定" }
+        : laborOpen
+          ? { id: "labor", label: "作業・工賃" }
+          : band,
+      warningText: unsetCost ? UNSET_COST_BADGE : laborOpen ? LABOR_WORK_BADGE : "",
       unsetCost,
+      laborOpen,
       visible: Boolean(String(line.name || "").trim() || amount || materialAmount),
     };
   });
@@ -135,13 +188,17 @@ export function summarizeJobMarginV1({ lines, discount, jobLabor, jobExpense }) 
     band,
     rows,
     unsetCostCount,
-    provisional: unsetCostCount > 0 && quoteExTax > 0,
+    laborOpenCount,
+    laborOpen: laborOpenCount > 0 && unsetCostCount === 0 && quoteExTax > 0,
+    provisional: (unsetCostCount > 0 || laborOpenCount > 0) && quoteExTax > 0,
     headline:
       quoteExTax <= 0
         ? "明細を入れると粗利率を出します"
         : unsetCostCount > 0
           ? `原価未入力あり（仮利益率 ${grossProfitRate}%）`
-          : band.label,
+          : laborOpenCount > 0
+            ? `作業・工賃の原価は任意です（仮利益率 ${grossProfitRate}%）`
+            : band.label,
   };
 }
 
@@ -162,7 +219,7 @@ function hasPositiveCost(value) {
  * その行は原価未設定として緑の粗利100%表示にはしない。
  */
 export function isUnsetCostLine(line) {
-  if (!line || line.staffCostOnly) return false;
+  if (!line || line.staffCostOnly || isLaborWorkLine(line)) return false;
   const unit = Number(line.unitPrice);
   const amount = Number(line.amount);
   const sell =
@@ -201,8 +258,9 @@ export function staffLineCostHtml(line, index) {
     <label class="staff-vendor-label">推奨仕入先（社内）
       <input type="text" class="vendor-input" data-idx="${index}" value="${escapeHtml(line.recommendedVendor || "")}" placeholder="渡辺パイプ / ネット通販" />
     </label>
+    <p class="cost-labor-badge" data-labor-badge ${isLaborWorkLine(line) && !hasPositiveCost(line.costPrice) && !hasPositiveCost(line.subcontractUnitPrice) && !hasPositiveCost(line.laborUnitPrice) ? "" : "hidden"}>${LABOR_WORK_BADGE}</p>
     <p class="cost-unset-badge" data-cost-warn ${isUnsetCostLine(line) ? "" : "hidden"}>${UNSET_COST_BADGE}</p>
-    ${isSimilarCostLine(line) && !isUnsetCostLine(line) ? `<p class="cost-similar-badge">${SIMILAR_COST_BADGE}</p>` : ""}
+    ${isSimilarCostLine(line) && !isLaborWorkLine(line) && !isUnsetCostLine(line) ? `<p class="cost-similar-badge">${SIMILAR_COST_BADGE}</p>` : ""}
     ${line.staffCostOnly ? `<p class="cost-staff-only">社内原価のみ（帳票には出ません）</p>` : ""}
   </div>`;
 }
@@ -215,9 +273,9 @@ export function readStaffLineFields(row, line) {
     const raw = String(cost.value ?? "").trim();
     if (raw === "") {
       line.costPrice = null;
-      line.needsManualCost = Boolean(
-        String(line.name || "").trim() && Number(line.unitPrice) > 0 && !line.staffCostOnly
-      );
+      line.needsManualCost =
+        !isLaborWorkLine(line) &&
+        Boolean(String(line.name || "").trim() && Number(line.unitPrice) > 0 && !line.staffCostOnly);
     } else {
       line.costPrice = money(raw);
       line.needsManualCost = false;
@@ -225,6 +283,15 @@ export function readStaffLineFields(row, line) {
   }
   const warn = row.querySelector("[data-cost-warn]");
   if (warn) warn.hidden = !isUnsetCostLine(line);
+  const laborBadge = row.querySelector("[data-labor-badge]");
+  if (laborBadge) {
+    laborBadge.hidden = !(
+      isLaborWorkLine(line) &&
+      !hasPositiveCost(line.costPrice) &&
+      !hasPositiveCost(line.subcontractUnitPrice) &&
+      !hasPositiveCost(line.laborUnitPrice)
+    );
+  }
   const sub = row.querySelector(".subcontract-input");
   if (sub) line.subcontractUnitPrice = money(sub.value);
   const labor = row.querySelector(".labor-unit-input");
@@ -257,6 +324,7 @@ function bandMark(band) {
   if (band.id === "high") return "🟢";
   if (band.id === "standard") return "🟡";
   if (band.id === "unset") return "⚠️";
+  if (band.id === "labor") return "🛠";
   return "🔴";
 }
 
@@ -266,19 +334,22 @@ export function renderStaffMarginV1(summary) {
   const linesEl = $("internal-margin-lines");
   if (!summaryEl || !linesEl || isCustomerCostSurface()) return;
   const quiet = summary.quoteExTax <= 0;
-  const provisional = summary.provisional === true || Number(summary.unsetCostCount) > 0;
+  const provisional = Number(summary.unsetCostCount) > 0;
+  const laborHold = summary.laborOpen === true && !provisional;
   const band = quiet
     ? { id: "idle", label: summary.headline || "明細を入れると粗利率を出します" }
-    : provisional
-      ? {
-          id: "unset",
-          label: summary.headline || `原価未入力あり（仮利益率 ${summary.grossProfitRate}%）`,
-        }
-      : summary.band;
+    : laborHold
+      ? { id: "labor", label: summary.headline || "作業・工賃の原価は任意です" }
+      : provisional
+        ? {
+            id: "unset",
+            label: summary.headline || `原価未入力あり（仮利益率 ${summary.grossProfitRate}%）`,
+          }
+        : summary.band;
   summaryEl.innerHTML = `
     <div class="margin-band margin-band-${band.id}">
       ${quiet ? "" : bandMark(band)} ${escapeHtml(band.label)}
-      ${quiet || provisional ? "" : `<strong>${summary.grossProfitRate}%</strong>`}
+      ${quiet || provisional || laborHold ? "" : `<strong>${summary.grossProfitRate}%</strong>`}
     </div>
     <div class="margin-metrics">
       <div><span>お客様見積（税抜）</span><strong>${yen(summary.quoteExTax)}</strong></div>
@@ -287,7 +358,7 @@ export function renderStaffMarginV1(summary) {
       <div><span>人工・施工原価</span><strong>${yen(summary.laborCost)}</strong></div>
       <div><span>諸経費</span><strong>${yen(summary.expenseCost)}</strong></div>
       <div><span>総工事原価</span><strong>${yen(summary.totalJobCost)}</strong></div>
-      <div><span>手残り粗利額</span><strong>${provisional ? "未確定" : yen(summary.grossProfit)}</strong></div>
+      <div><span>手残り粗利額</span><strong>${provisional || laborHold ? "未確定" : yen(summary.grossProfit)}</strong></div>
     </div>
     <p class="section-hint">粗利率は出精値引き後の税抜見積が基準です。行の仕入・外注・人工は資材原価に入ります。</p>
   `;
@@ -303,9 +374,15 @@ export function renderStaffMarginV1(summary) {
       </div>
       ${rows
         .map((row) => {
-          const tone = row.unsetCost ? " is-unset" : row.band.id === "thin" ? " is-thin" : "";
-          const profit = row.unsetCost
-            ? escapeHtml(row.warningText || UNSET_COST_BADGE)
+          const tone = row.unsetCost
+            ? " is-unset"
+            : row.laborOpen
+              ? " is-labor"
+              : row.band.id === "thin"
+                ? " is-thin"
+                : "";
+          const profit = row.unsetCost || row.laborOpen
+            ? escapeHtml(row.warningText || (row.laborOpen ? LABOR_WORK_BADGE : UNSET_COST_BADGE))
             : `${yen(row.lineProfit)}（${row.lineRate}%）`;
           return `<div class="margin-line-row${tone}" role="row">
             <span>${escapeHtml(row.label)}</span>

@@ -21,7 +21,9 @@ import {
   parseLineQuoteTextV1,
   previewLineQuoteTextV1,
   quoteFromExTaxV1,
+  LABOR_WORK_BADGE_V1,
   SIMILAR_COST_BADGE_V1,
+  UNSTATED_SELL_LABEL_V1,
 } from "../src/estimate/line-quote-cost-v1.js";
 
 const SAMPLE = [
@@ -163,6 +165,118 @@ describe("LINE見積の文面", () => {
     );
     assert.equal(quoteFromExTaxV1(ex).inTax, applied.presentedTotal);
     assert.equal(applied.adjusted, true);
+  });
+
+  it("2行ペアの実例は9行で、作業行にカメラ原価を混ぜない", () => {
+    const text = [
+      "防犯カメラ　4台",
+      "レコーダー1台",
+      "HDD 3TB",
+      "",
+      "室内カメラ",
+      "配線　　　20,000円",
+      "屋外カメラ　3台",
+      "配線　　　30,000円×3台",
+      "カメラ取付費",
+      "20,000円×4台",
+      "画角調整費",
+      "5,000円×4台",
+      "",
+      "通信用幹線ケーブル(施工費込み)",
+      "30,000円",
+      "",
+      "カメラ撤去費",
+      "5,000円×4台",
+    ].join("\n");
+    const catalog = [
+      {
+        name: "H.View 4K画質 フルカラー防犯カメラ",
+        maker: "H.View",
+        costPrice: 17300,
+        suggestedQuotePrice: 35000,
+        recommendedVendor: "ネット通販",
+      },
+      {
+        name: "H.View 防犯録画機 NVRビデオレコーダー",
+        maker: "H.View",
+        costPrice: 19475,
+        suggestedQuotePrice: 85000,
+        recommendedVendor: "ネット通販",
+      },
+      {
+        name: "監視用HDD 3TB",
+        maker: "Seagate",
+        costPrice: 25800,
+        suggestedQuotePrice: 40000,
+        recommendedVendor: "ネット通販",
+      },
+      {
+        name: "通信用幹線ケーブル",
+        costPrice: 99999,
+        suggestedQuotePrice: 120000,
+        recommendedVendor: "渡辺パイプ",
+      },
+    ];
+    const preview = previewLineQuoteTextV1({
+      text,
+      taxMode: "exclusive",
+      catalog,
+    });
+    assert.equal(preview.items.length, 9);
+    const expectRows = [
+      ["防犯カメラ", 4, "台", 0, 17300],
+      ["レコーダー", 1, "台", 0, 19475],
+      ["HDD 3TB", 1, "台", 0, 25800],
+      ["室内カメラ 配線", 1, "式", 20000, null],
+      ["屋外カメラ 配線", 3, "台", 30000, null],
+      ["カメラ取付費", 4, "台", 20000, null],
+      ["画角調整費", 4, "台", 5000, null],
+      ["通信用幹線ケーブル(施工費込み)", 1, "式", 30000, null],
+      ["カメラ撤去費", 4, "台", 5000, null],
+    ] as const;
+    expectRows.forEach((row, index) => {
+      const item = preview.items[index];
+      assert.equal(item.name, row[0], `name ${index}`);
+      assert.equal(item.quantity, row[1], `qty ${index}`);
+      assert.equal(item.unit, row[2], `unit ${index}`);
+      assert.equal(item.unitPrice, row[3], `price ${index}`);
+      assert.equal(item.costPrice, row[4], `cost ${index}`);
+    });
+    const sell = preview.items.reduce(
+      (sum, item) => sum + item.quantity * item.unitPrice,
+      0
+    );
+    const cost = preview.items.reduce(
+      (sum, item) => sum + item.quantity * (item.costPrice ?? 0),
+      0
+    );
+    assert.equal(sell, 260000);
+    assert.equal(preview.quoteExTax, 260000);
+    assert.equal(cost, 114475);
+    assert.equal(preview.items.some((item) => item.name === "配線"), false);
+    assert.equal(preview.items.filter((item) => item.name === "室内カメラ 配線").length, 1);
+    for (const item of preview.items.slice(0, 3)) {
+      assert.equal(item.sellPriceUnstated, true);
+      assert.equal(item.unitPrice === 35000, false);
+      assert.equal(item.unitPrice === 85000, false);
+      assert.equal(item.priceBasisLabel, SIMILAR_COST_BADGE_V1);
+    }
+    assert.equal(preview.items[0].matchedMasterName.includes("フルカラー防犯カメラ"), true);
+    for (const item of preview.items.slice(3)) {
+      assert.equal(item.laborWork, true);
+      assert.equal(item.matchKind, "labor");
+      assert.equal(item.costPrice, null);
+      assert.equal(item.needsManualCost, false);
+      assert.equal(item.priceBasisLabel, LABOR_WORK_BADGE_V1);
+      assert.equal(item.priceBasisLabel === UNSTATED_SELL_LABEL_V1, false);
+    }
+    const matched = matchExistingLinesV1(
+      [{ name: "カメラ撤去費", quantity: 4, unit: "台", unitPrice: 5000, costPrice: null }],
+      catalog
+    );
+    assert.equal(matched[0].applied, false);
+    assert.equal(matched[0].reason, "labor");
+    assert.equal(matched[0].costPrice, undefined);
   });
 });
 
@@ -344,6 +458,10 @@ describe("見積画面", () => {
     assert.match(html, /line-quote-files/);
     assert.match(js, /parse-line-quote/);
     assert.match(js, /staffCostOnly: true/);
+    assert.match(js, /作業・工賃項目（部材原価なし）/);
+    assert.match(js, /売価 未記載（手入力またはマスター売価を適用）/);
+    assert.match(html, /cost-labor-badge/);
+    assert.match(html, /sell-unstated-badge/);
   });
 });
 
@@ -367,13 +485,24 @@ describe("帳票と共有文", () => {
         costPrice: 28000,
         staffCostOnly: true,
       },
+      {
+        name: "カメラ撤去費",
+        quantity: 4,
+        unit: "台",
+        unitPrice: 5000,
+        costPrice: null,
+        laborWork: true,
+        memo: "🛠 作業・工賃項目（部材原価なし）",
+      },
     ]);
     assert.equal(items[1].unitPrice, 0);
     assert.equal(items[1].amount, 0);
     assert.equal(items[1].staffCostOnly, true);
     const lines = itemsToTomsLines(items);
-    assert.equal(lines.length, 1);
-    assert.equal(lines[0].description.includes("工事人工"), false);
+    assert.equal(lines.length, 2);
+    assert.equal(lines.some((line) => line.description.includes("工事人工")), false);
+    assert.equal(lines.some((line) => line.description.includes("作業・工賃")), false);
+    assert.equal(lines.some((line) => line.description.includes("カメラ撤去費")), true);
     const estimate = {
       id: "e1",
       projectId: "p1",
@@ -435,6 +564,9 @@ describe("帳票と共有文", () => {
       assert.equal(html.includes("ネット通販"), false);
       assert.equal(html.includes("利益率"), false);
       assert.equal(html.includes("仕入原価"), false);
+      assert.equal(html.includes("作業・工賃項目"), false);
+      assert.equal(html.includes("売価 未記載"), false);
+      assert.equal(html.includes("部材原価なし"), false);
     }
     const share = buildTomsEstimateLineShareTextV1({
       customerName: "テスト顧客",

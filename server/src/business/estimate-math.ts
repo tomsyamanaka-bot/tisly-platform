@@ -92,9 +92,14 @@ export function normalizeLineItems(
       priceSource: optionalText(r.priceSource),
       matchedMasterName: optionalText(r.matchedMasterName),
       costMatchKind:
-        r.costMatchKind === "similar" || r.costMatchKind === "exact"
+        r.costMatchKind === "similar" ||
+        r.costMatchKind === "exact" ||
+        r.costMatchKind === "labor"
           ? r.costMatchKind
           : undefined,
+      laborWork: r.laborWork === true || r.costMatchKind === "labor",
+      sellPriceUnstated:
+        r.sellPriceUnstated === true && !(Number(r.unitPrice) > 0),
       orderTarget: r.orderTarget === true,
     };
   });

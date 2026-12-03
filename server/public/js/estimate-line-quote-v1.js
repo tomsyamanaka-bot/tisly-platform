@@ -98,21 +98,29 @@ function fileLabel() {
 }
 
 function previewCard(item) {
-  const unset = item.needsManualCost || item.costPrice == null;
-  const similar = !unset && item.matchKind === "similar";
-  const profit = unset
-    ? "⚠️ 原価未設定（仕入原価を入力してください）"
-    : `粗利 ${yen(item.lineProfit)} / 利益率 ${item.lineRate}%`;
+  const labor = item.laborWork === true || item.matchKind === "labor";
+  const unstated = item.sellPriceUnstated === true;
+  const unset = !labor && (item.needsManualCost || item.costPrice == null);
+  const similar = !labor && !unset && item.matchKind === "similar";
+  const profit = labor
+    ? "🛠 作業・工賃項目（部材原価なし）"
+    : unset
+      ? "⚠️ 原価未設定（仕入原価を入力してください）"
+      : `粗利 ${yen(item.lineProfit)} / 利益率 ${item.lineRate}%`;
+  const sell = unstated
+    ? "売価 未記載（手入力またはマスター売価を適用）"
+    : `売価 ${yen(item.unitPrice)}`;
   const vendor = item.recommendedVendor ? `仕入先 ${item.recommendedVendor}` : "仕入先 未照合";
   const master = item.matchedMasterName ? `照合 ${item.matchedMasterName}` : "原価マスター未一致";
   const basis = similar ? "🤖 類似品マスターから自動仮セット（要確認）" : "";
+  const profitClass = labor ? "cost-labor-badge" : unset ? "cost-unset-badge" : "";
   return `<article class="line-quote-preview-card">
     <strong>${escapeHtml(item.name)}</strong>
-    <p>${escapeHtml(item.quantity)}${escapeHtml(item.unit || "式")} / 売価 ${yen(item.unitPrice)}</p>
-    <p>${unset ? "仕入原価 未設定" : `仕入原価 ${yen(item.costPrice)}`}</p>
+    <p>${escapeHtml(item.quantity)}${escapeHtml(item.unit || "式")} / ${escapeHtml(sell)}</p>
+    <p>${labor || unset ? "仕入原価 未設定" : `仕入原価 ${yen(item.costPrice)}`}</p>
     <p>${escapeHtml(vendor)}</p>
     <p>${escapeHtml(master)}</p>
-    <p class="${unset ? "cost-unset-badge" : ""}">${escapeHtml(profit)}</p>
+    <p class="${profitClass}">${escapeHtml(profit)}</p>
     ${basis ? `<p class="cost-similar-badge">${escapeHtml(basis)}</p>` : ""}
   </article>`;
 }
@@ -139,7 +147,9 @@ function renderPreview(data) {
 function toEstimateLine(item) {
   const quantity = Number(item.quantity) > 0 ? Number(item.quantity) : 1;
   const unitPrice = Math.round(Number(item.unitPrice) || 0);
-  const unset = item.needsManualCost === true || item.costPrice == null;
+  const labor = item.laborWork === true || item.matchKind === "labor";
+  const unstated = item.sellPriceUnstated === true && !(unitPrice > 0);
+  const unset = !labor && (item.needsManualCost === true || item.costPrice == null);
   return {
     category: "other",
     name: String(item.name || "").trim(),
@@ -148,14 +158,22 @@ function toEstimateLine(item) {
     quantity,
     unitPrice,
     amount: Math.round(quantity * unitPrice),
-    costPrice: unset ? null : Math.round(Number(item.costPrice) || 0),
+    costPrice: labor || unset ? null : Math.round(Number(item.costPrice) || 0),
     subcontractUnitPrice: 0,
     laborUnitPrice: 0,
-    recommendedVendor: unset ? "" : String(item.recommendedVendor || ""),
-    matchedMasterName: unset ? "" : String(item.matchedMasterName || ""),
-    costMatchKind: unset ? "" : String(item.matchKind || ""),
-    priceSource: unset ? "" : item.matchKind === "similar" ? "similar_master" : "cost_sheet_exact",
-    needsManualCost: unset,
+    recommendedVendor: labor || unset ? "" : String(item.recommendedVendor || ""),
+    matchedMasterName: labor || unset ? "" : String(item.matchedMasterName || ""),
+    costMatchKind: labor ? "labor" : unset ? "" : String(item.matchKind || ""),
+    priceSource: labor
+      ? "labor_work"
+      : unset
+        ? ""
+        : item.matchKind === "similar"
+          ? "similar_master"
+          : "cost_sheet_exact",
+    needsManualCost: labor ? false : unset,
+    laborWork: labor,
+    sellPriceUnstated: unstated,
     staffCostOnly: false,
     fromLineQuote: true,
     orderTarget: false,

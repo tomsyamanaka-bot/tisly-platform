@@ -199,10 +199,14 @@ export interface EstimateLineItem {
   staffCostOnly?: boolean;
   /** LINE見積の読込で作った明細 */
   fromLineQuote?: boolean;
-  /** 社内だけ。型番一致か、類似品の仮セットか */
+  /** 社内だけ。型番一致、類似品、作業のどれか */
   costMatchKind?: string;
   /** 社内だけ。照合したマスター品名。帳票には出さない */
   matchedMasterName?: string;
+  /** 社内だけ。取付や撤去など部材原価を付けない行 */
+  laborWork?: boolean;
+  /** 社内だけ。LINEに円が無く売価を空のままにした行 */
+  sellPriceUnstated?: boolean;
 }
 
 export interface Estimate {

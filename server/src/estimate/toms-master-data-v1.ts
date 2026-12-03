@@ -296,8 +296,8 @@ export function suggestTomsMasterPriceV1(
 }
 
 /**
- * 明細配列へマスター単価を補完（unitPrice=0 のみ）。
- * 既存の明示単価は上書きしない。
+ * 明示の提案APIだけが、単価0の行へ売価を補完する。
+ * LINE見積の自動読込からは呼ばない。円の無い行は0のまま。
  */
 export function applyTomsMasterPricesToItemsV1<
   T extends { name: string; unitPrice: number; unit?: string; category?: string },

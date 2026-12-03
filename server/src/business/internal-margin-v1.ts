@@ -3,6 +3,7 @@
  * 税抜見積から資材・人工・諸経費を引く。
  * 帳票へはこの結果を渡さない。
  */
+import { isLaborWorkItemNameV1 } from "../estimate/line-quote-cost-v1.js";
 
 export type MarginBandV1 = "high" | "standard" | "thin";
 
@@ -17,6 +18,10 @@ export interface MarginLineInputV1 {
   recommendedVendor?: string | null;
   /** 売価に足さない社内原価行。未設定警告にはしない */
   staffCostOnly?: boolean;
+  /** 取付や撤去など、部材原価を期待しない作業行 */
+  laborWork?: boolean;
+  costMatchKind?: string;
+  priceSource?: string;
 }
 
 export interface JobMarginInputV1 {
@@ -57,9 +62,10 @@ export interface JobMarginV1 {
   grossProfitRate: number;
   band: MarginBandV1;
   bandLabel: string;
-  /** 原価未設定の売価行が1行でもある */
+  /** 原価未設定、または作業原価が未入力の売価行がある */
   provisional: boolean;
   unsetCostCount: number;
+  laborOpenCount?: number;
   /** 社内モニター上部に出す判定文。帳票には出さない */
   headline: string;
   lines: JobMarginLineV1[];
@@ -99,6 +105,12 @@ export const INTERNAL_COST_LEAK_PATTERNS: RegExp[] = [
   /原価未入力/,
   /costMatchKind/i,
   /priceBasisLabel/i,
+  /作業・工賃項目/,
+  /部材原価なし/,
+  /売価 未記載/,
+  /作業・工賃の原価は任意/,
+  /laborWork/i,
+  /sellPriceUnstated/i,
 ];
 
 function finiteOrZero(value: unknown): number {
@@ -153,7 +165,7 @@ function hasPositiveCostV1(value: unknown): boolean {
  * その行は原価未設定として緑の粗利100%表示にはしない。
  */
 export function isUnsetJobCostLineV1(item: MarginLineInputV1): boolean {
-  if (!item || item.staffCostOnly) return false;
+  if (!item || item.staffCostOnly || isLaborWorkMarginLineV1(item)) return false;
   const unit = finiteOrZero(item.unitPrice);
   const amount = finiteOrZero(item.amount);
   if (unit < 1 && amount < 1) return false;
@@ -168,6 +180,7 @@ export function isUnsetJobCostLineV1(item: MarginLineInputV1): boolean {
 export function marginHeadlineV1(input: {
   quoteExTax: number;
   unsetCostCount: number;
+  laborOpenCount?: number;
   grossProfitRate: number;
   band: MarginBandV1;
 }): string {
@@ -175,7 +188,18 @@ export function marginHeadlineV1(input: {
   if (input.unsetCostCount > 0) {
     return `原価未入力あり（仮利益率 ${input.grossProfitRate}%）`;
   }
+  if ((input.laborOpenCount || 0) > 0) {
+    return `作業・工賃の原価は任意です（仮利益率 ${input.grossProfitRate}%）`;
+  }
   return marginBandLabelV1(input.band);
+}
+
+/** 作業行は部材の未設定警告にしない。品名の作業語でも判定する */
+export function isLaborWorkMarginLineV1(item: MarginLineInputV1 | null | undefined): boolean {
+  if (!item) return false;
+  if (item.laborWork === true) return true;
+  if (item.costMatchKind === "labor" || item.priceSource === "labor_work") return true;
+  return isLaborWorkItemNameV1(String(item.name || ""));
 }
 
 /**
@@ -197,11 +221,20 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
 
   let materialCost = 0;
   let unsetCostCount = 0;
+  let laborOpenCount = 0;
   const lines: JobMarginLineV1[] = items.map((item, index) => {
     const quantity = finiteOrZero(item.quantity);
     const amount = finiteOrZero(item.amount);
     const unsetCost = isUnsetJobCostLineV1(item);
+    const laborOpen =
+      isLaborWorkMarginLineV1(item) &&
+      !unsetCost &&
+      (finiteOrZero(item.unitPrice) >= 1 || amount >= 1) &&
+      !hasPositiveCostV1(item.costPrice) &&
+      !hasPositiveCostV1(item.subcontractUnitPrice) &&
+      !hasPositiveCostV1(item.laborUnitPrice);
     if (unsetCost) unsetCostCount += 1;
+    if (laborOpen) laborOpenCount += 1;
     const materialAmount =
       yenTimesQty(item.costPrice, quantity) +
       yenTimesQty(item.subcontractUnitPrice, quantity) +
@@ -229,10 +262,12 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
   const grossProfit = quoteExTax - totalJobCost;
   const grossProfitRate = roundMarginRateV1(grossProfit, quoteExTax);
   const band = marginBandV1(grossProfitRate);
-  const provisional = unsetCostCount > 0 && quoteExTax > 0;
+  const provisional =
+    (unsetCostCount > 0 || laborOpenCount > 0) && quoteExTax > 0;
   const headline = marginHeadlineV1({
     quoteExTax,
     unsetCostCount,
+    laborOpenCount,
     grossProfitRate,
     band,
   });
@@ -251,6 +286,7 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
     band,
     provisional,
     unsetCostCount,
+    laborOpenCount,
     headline,
     bandLabel: headline,
     lines,
