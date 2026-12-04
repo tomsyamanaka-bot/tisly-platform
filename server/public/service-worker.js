@@ -18,7 +18,8 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2637-line-quote-labor";
+const SW_VERSION = "tisly-pwa-v2638-cable-meter-cost";
+/* tisly-pwa-v2637-line-quote-labor */
 /* tisly-pwa-v2636-survey-abbr */
 /* tisly-pwa-v2633-home-itabashi */
 /* tisly-pwa-v2632-cost-margin */

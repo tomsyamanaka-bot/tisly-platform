@@ -4,6 +4,8 @@
  * 帳票へはこの結果を渡さない。
  */
 import { isLaborWorkItemNameV1 } from "../estimate/line-quote-cost-v1.js";
+import { activeCablePurchaseYenV1 } from "../master/cable-meter-price-v1.js";
+import type { EstimateCableUseV1 } from "./business-types.js";
 
 export type MarginBandV1 = "high" | "standard" | "thin";
 
@@ -22,6 +24,8 @@ export interface MarginLineInputV1 {
   laborWork?: boolean;
   costMatchKind?: string;
   priceSource?: string;
+  /** 社内だけ。1m単価×使用m数。数量では掛けない */
+  cableUses?: EstimateCableUseV1[];
 }
 
 export interface JobMarginInputV1 {
@@ -111,6 +115,11 @@ export const INTERNAL_COST_LEAK_PATTERNS: RegExp[] = [
   /作業・工賃の原価は任意/,
   /laborWork/i,
   /sellPriceUnstated/i,
+  /使用ケーブル/,
+  /1m単価/,
+  /社内人工原価/,
+  /使用m数/,
+  /ケーブル原価/,
 ];
 
 function finiteOrZero(value: unknown): number {
@@ -169,6 +178,7 @@ export function isUnsetJobCostLineV1(item: MarginLineInputV1): boolean {
   const unit = finiteOrZero(item.unitPrice);
   const amount = finiteOrZero(item.amount);
   if (unit < 1 && amount < 1) return false;
+  if (activeCablePurchaseYenV1(item.cableUses) != null) return false;
   return (
     !hasPositiveCostV1(item.costPrice) &&
     !hasPositiveCostV1(item.subcontractUnitPrice) &&
@@ -187,9 +197,6 @@ export function marginHeadlineV1(input: {
   if (!(input.quoteExTax > 0)) return "明細を入れると粗利率を出します";
   if (input.unsetCostCount > 0) {
     return `原価未入力あり（仮利益率 ${input.grossProfitRate}%）`;
-  }
-  if ((input.laborOpenCount || 0) > 0) {
-    return `作業・工賃の原価は任意です（仮利益率 ${input.grossProfitRate}%）`;
   }
   return marginBandLabelV1(input.band);
 }
@@ -235,8 +242,9 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
       !hasPositiveCostV1(item.laborUnitPrice);
     if (unsetCost) unsetCostCount += 1;
     if (laborOpen) laborOpenCount += 1;
+    const cableTotal = activeCablePurchaseYenV1(item.cableUses);
     const materialAmount =
-      yenTimesQty(item.costPrice, quantity) +
+      (cableTotal != null ? cableTotal : yenTimesQty(item.costPrice, quantity)) +
       yenTimesQty(item.subcontractUnitPrice, quantity) +
       yenTimesQty(item.laborUnitPrice, quantity);
     materialCost += materialAmount;
@@ -262,8 +270,7 @@ export function calcJobMarginV1(input: JobMarginInputV1): JobMarginV1 {
   const grossProfit = quoteExTax - totalJobCost;
   const grossProfitRate = roundMarginRateV1(grossProfit, quoteExTax);
   const band = marginBandV1(grossProfitRate);
-  const provisional =
-    (unsetCostCount > 0 || laborOpenCount > 0) && quoteExTax > 0;
+  const provisional = unsetCostCount > 0 && quoteExTax > 0;
   const headline = marginHeadlineV1({
     quoteExTax,
     unsetCostCount,

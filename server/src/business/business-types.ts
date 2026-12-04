@@ -168,6 +168,15 @@ export interface PricingTier {
   updatedAt: string;
 }
 
+/** 社内だけ。ケーブルの1m単価と使用m数 */
+export interface EstimateCableUseV1 {
+  itemNo?: string;
+  name: string;
+  unitPricePerM: number;
+  meters: number;
+  vendor?: string;
+}
+
 export interface EstimateLineItem {
   id: string;
   category: PricingCategory | string;
@@ -177,6 +186,8 @@ export interface EstimateLineItem {
   unitPrice: number;
   amount: number;
   costPrice?: number;
+  /** 社内だけ。選択ケーブルのm数原価。帳票には出さない */
+  cableUses?: EstimateCableUseV1[];
   /** 社内のみ。外注費の単価。帳票には出さない */
   subcontractUnitPrice?: number;
   /** 社内のみ。行の人工原価。帳票には出さない */

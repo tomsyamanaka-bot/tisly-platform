@@ -246,7 +246,7 @@ export function buildTomsEstimateLineShareTextV1(input: {
     .filter((it) => {
       const hidden =
         it.unitPrice <= 0 &&
-        /^(工事人工・施工手間|ケーブル・配管・雑材一式)$/.test(it.name);
+        /^(工事人工・施工手間|施工費|ケーブル・配管・雑材一式)$/.test(it.name);
       return !hidden && !(it as { staffCostOnly?: boolean }).staffCostOnly;
     });
   const lineItems = items.map(

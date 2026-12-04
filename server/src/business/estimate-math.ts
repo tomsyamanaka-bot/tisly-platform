@@ -1,5 +1,6 @@
 import type { EstimateLineItem, PricingItem } from "./business-types.js";
 import { calcJobMarginV1 } from "./internal-margin-v1.js";
+import { sanitizeCableUsesV1 } from "../master/cable-meter-price-v1.js";
 import { v4 as uuid } from "uuid";
 
 export function lineAmount(quantity: number, unitPrice: number): number {
@@ -65,7 +66,8 @@ export function normalizeLineItems(
     const staffCostOnly = r.staffCostOnly === true;
     const needsManualCost = r.needsManualCost === true;
     const unitPrice = staffCostOnly ? 0 : Number(r.unitPrice ?? 0);
-    return {
+    const cableUses = sanitizeCableUsesV1(r.cableUses);
+    const item: EstimateLineItem = {
       id: r.id ?? uuid(),
       category: r.category ?? "other",
       name: r.name ?? "項目",
@@ -102,6 +104,8 @@ export function normalizeLineItems(
         r.sellPriceUnstated === true && !(Number(r.unitPrice) > 0),
       orderTarget: r.orderTarget === true,
     };
+    if (cableUses) item.cableUses = cableUses;
+    return item;
   });
 }
 

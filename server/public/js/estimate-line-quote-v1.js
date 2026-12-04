@@ -31,7 +31,7 @@ function isCustomerSurface() {
   return path === "/customer" || path.startsWith("/customer/");
 }
 
-/** 工事人工と雑材の社内原価行 */
+/** 施工費と雑材の社内原価行。売価を入れると帳票へ出る */
 export function staffQuickCostLine(kind) {
   if (kind === "misc") {
     return {
@@ -54,18 +54,19 @@ export function staffQuickCostLine(kind) {
   }
   return {
     category: "other",
-    name: "工事人工・施工手間",
+    name: "施工費",
     memo: "",
-    unit: "人工",
+    unit: "式",
     quantity: 1,
     unitPrice: 0,
     amount: 0,
-    costPrice: 28000,
+    costPrice: null,
     subcontractUnitPrice: 0,
     laborUnitPrice: 0,
     recommendedVendor: "",
     needsManualCost: false,
     staffCostOnly: true,
+    laborWork: true,
     fromLineQuote: false,
     orderTarget: false,
   };

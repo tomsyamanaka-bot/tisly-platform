@@ -648,7 +648,52 @@
       box-shadow: 0 8px 24px rgba(30, 58, 138, 0.08);
     }
     .internal-margin-panel .btn-main { min-height: 56px; border-radius: 14px; }
-    .margin-job-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin: 0.65rem 0; }
+    .margin-job-grid { display: grid; grid-template-columns: 1fr; gap: 0.5rem; margin: 0.65rem 0; }
+    @media (min-width: 800px) {
+      .margin-job-grid { grid-template-columns: 1.4fr 0.8fr; }
+    }
+    .job-labor-note { margin-top: 0; color: #1E3A8A; font-weight: 700; }
+    .cable-cost-box {
+      margin: 0 0 0.6rem;
+      padding: 0.7rem;
+      border: 2px solid #1E3A8A;
+      border-radius: 14px;
+      background: #fff;
+    }
+    .cable-cost-box[hidden] { display: none !important; }
+    .cable-cost-title { margin: 0 0 0.45rem; color: #1E3A8A; font-weight: 800; line-height: 1.45; }
+    .cable-use-row {
+      display: grid;
+      gap: 0.4rem;
+      margin-bottom: 0.55rem;
+      padding-bottom: 0.55rem;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .cable-use-row select,
+    .cable-meter-line input {
+      width: 100%;
+      min-height: 52px;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 0.4rem 0.6rem;
+      font-size: 1rem;
+      background: #fff;
+      color: #0F172A;
+    }
+    .cable-meter-line { display: flex; align-items: center; gap: 0.45rem; }
+    .cable-meter-line input { flex: 1; }
+    .cable-meter-unit { font-weight: 800; color: #1E3A8A; min-width: 1.2rem; }
+    .cable-row-subtotal { margin: 0; font-weight: 800; color: #0F172A; }
+    .cable-cost-total { margin: 0.45rem 0 0; font-weight: 800; color: #1E3A8A; }
+    .cable-remove-btn {
+      min-height: 48px;
+      border: none;
+      border-radius: 12px;
+      background: #64748b;
+      color: #fff;
+      font-weight: 800;
+    }
+    .cable-add-btn { width: 100%; min-height: 56px; border-radius: 14px; }
     .margin-band { border-radius: 14px; padding: 0.75rem 0.9rem; color: #fff; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
     .margin-band-high { background: #16a34a; }
     .margin-band-standard { background: #d97706; }
@@ -785,11 +830,12 @@
     body.customer-zone .cost-similar-badge,
     body.customer-zone .cost-labor-badge,
     body.customer-zone .sell-unstated-badge,
-    body.customer-zone .staff-cost-fields { display: none !important; }
+    body.customer-zone .staff-cost-fields,
+    body.customer-zone .cable-cost-box { display: none !important; }
     @media print {
       .staff-cost-tools, .cost-master-modal, .internal-margin-panel,
       .cost-unset-badge, .cost-similar-badge, .cost-labor-badge,
-      .sell-unstated-badge, .staff-cost-fields { display: none !important; }
+      .sell-unstated-badge, .staff-cost-fields, .cable-cost-box { display: none !important; }
     }
   </style>
 </head>
@@ -981,7 +1027,7 @@
         <div id="line-list"></div>
         <button type="button" class="btn-sub blue" id="btn-add-line" style="margin-top:0.5rem;">＋ 項目を追加</button>
         <div class="staff-cost-tools line-quote-quick">
-          <button type="button" class="btn-main blue" id="btn-add-labor-cost">＋ 工事人工・施工手間を追加（原価計上）</button>
+          <button type="button" class="btn-main blue" id="btn-add-labor-cost">＋ 施工費を追加</button>
           <button type="button" class="btn-main blue" id="btn-add-misc-cost">＋ ケーブル・配管・雑材一式を追加（原価計上）</button>
         </div>
         <div class="shusei-discount-box">
@@ -1005,14 +1051,14 @@
           <button type="button" class="btn-main blue" id="btn-toggle-margin" aria-expanded="true">📊 社内用：原価・利益率モニター</button>
           <div id="internal-margin-body">
             <div class="margin-job-grid">
-              <label>人工・施工原価（円）
+              <label class="job-labor-label">社内人工原価（自社・職人手間コスト）
                 <input type="number" min="0" id="job-labor-cost" inputmode="numeric" value="0" />
               </label>
               <label>諸経費（円）
                 <input type="number" min="0" id="job-expense-cost" inputmode="numeric" value="0" />
               </label>
             </div>
-            <p class="section-hint" style="margin-top:0;">明細に入れない施工費と諸経費です。行の仕入・外注・人工は資材原価に合算します。</p>
+            <p class="section-hint job-labor-note">※お客様への請求『施工費』とは別に、自社・外注の施工人件費原価を入力してください</p>
             <div id="internal-margin-summary"></div>
             <div id="internal-margin-lines"></div>
           </div>
@@ -1220,6 +1266,6 @@
       <button type="button" class="btn-main blue" id="btn-abbr-paste-close" style="min-height:56px;border-radius:14px;">閉じる</button>
     </div>
   </div>
-  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v24"></script>
+  <script type="module" src="/js/estimate-v1.js?v=estimate-ui-v25"></script>
 </body>
 </html>

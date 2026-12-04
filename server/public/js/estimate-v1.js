@@ -38,8 +38,8 @@ import {
   staffLineCostHtml,
   summarizeJobMarginV1,
   UNSTATED_SELL_LABEL,
-} from "./estimate-cost-margin-v1.js?v=cost-margin-v4";
-import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v4";
+} from "./estimate-cost-margin-v1.js?v=cost-margin-v5";
+import { mountLineQuoteToolsV1 } from "./estimate-line-quote-v1.js?v=line-quote-v5";
 import {
   mountEstimateAbbreviationPasteV1,
   SURVEY_ABBR_ESTIMATE_KEY,
@@ -2175,7 +2175,7 @@ async function onPendingClick(node) {
 }
 
 function bindLineInputs() {
-  $("line-list").querySelectorAll(".qty-input, .price-input, .desc-input, .order-target-input, .cost-input, .subcontract-input, .labor-unit-input, .unit-input, .vendor-input").forEach((inp) => {
+  $("line-list").querySelectorAll(".qty-input, .price-input, .desc-input, .order-target-input, .cost-input, .subcontract-input, .labor-unit-input, .unit-input, .vendor-input, .cable-kind-select, .cable-meter-input").forEach((inp) => {
     inp.addEventListener("input", () => recalcLocal());
     inp.addEventListener("change", () => recalcLocal());
   });
@@ -2216,6 +2216,20 @@ function bindLineInputs() {
     btn.addEventListener("click", () => {
       const i = Number(btn.dataset.idx);
       const action = btn.dataset.action;
+      if (action === "cable-add" || action === "cable-remove") {
+        recalcLocal();
+        const uses = Array.isArray(currentLines[i]?.cableUses)
+          ? currentLines[i].cableUses.map((row) => ({ ...row }))
+          : [];
+        if (action === "cable-add") {
+          uses.push({ name: "", itemNo: "", unitPricePerM: 0, meters: 0, vendor: "" });
+        } else {
+          uses.splice(Number(btn.dataset.cableIndex), 1);
+        }
+        currentLines[i].cableUses = uses;
+        renderLines(currentLines);
+        return;
+      }
       if (action === "delete") {
         if (currentLines.length <= 1) {
           toast("最低1項目は残してください");

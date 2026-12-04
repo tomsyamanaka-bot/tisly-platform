@@ -6,6 +6,7 @@
 
 import { normalizeRole } from "../auth/roles.js";
 import { suggestQuoteFromCostV1 } from "../business/internal-margin-v1.js";
+import { normalizeCableCostItemV1 } from "./cable-meter-price-v1.js";
 
 export const COST_SHEET_ID_V1 = "176CJpw_zXOsGEUOX9od7Ug8Sf2scgdAKtOYChlcR-L4";
 
@@ -408,7 +409,62 @@ export function fallbackCostSheetItemsV1(): CostSheetItemV1[] {
       recommendedVendor: "ネット通販（e431/Amazon）",
       costPrice: 360,
     }),
-  ];
+    seedItem({
+      no: "FB-024",
+      category: "電線・ケーブル",
+      name: "絶縁ビニルシースケーブル VVF 2.0×2C",
+      maker: "富士電線",
+      unit: "m",
+      watanabePrice: 218,
+      netPrice: 218,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 218,
+    }),
+    seedItem({
+      no: "FB-025",
+      category: "電線・ケーブル",
+      name: "屋外用 Cat6 LANケーブル",
+      maker: "日本製線",
+      unit: "m",
+      watanabePrice: 98,
+      netPrice: 98,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 98,
+    }),
+    seedItem({
+      no: "FB-026",
+      category: "電線・ケーブル",
+      name: "支持線付 Cat.5e",
+      maker: "日本製線",
+      unit: "m",
+      watanabePrice: 116,
+      netPrice: 116,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 116,
+    }),
+    seedItem({
+      no: "FB-027",
+      category: "通信・TV・アンテナ",
+      name: "同軸 S-5C-FB-AL",
+      maker: "日本アンテナ",
+      unit: "m",
+      watanabePrice: 49,
+      netPrice: 49,
+      recommendedVendor: "ネット通販（e431/Amazon）",
+      costPrice: 49,
+    }),
+    seedItem({
+      no: "FB-028",
+      category: "電線・ケーブル",
+      name: "CVT 14×3C",
+      maker: "富士電線",
+      unit: "m",
+      watanabePrice: 1379,
+      netPrice: 1379,
+      recommendedVendor: "渡辺パイプ",
+      costPrice: 1379,
+    }),
+  ].map((item) => normalizeCableCostItemV1(item));
 }
 
 /** 引用符と改行を含むCSVを行へ分解する */
@@ -582,23 +638,25 @@ export function parseCostSheetCsvV1(text: string): CostSheetItemV1[] {
     if (suggested == null && costPrice != null) {
       suggested = suggestQuoteFromCostV1(costPrice);
     }
-    items.push({
-      no: cell(row, map, "no").trim() || String(items.length + 1),
-      category: canonicalizeCostCategoryV1(cell(row, map, "category")),
-      name,
-      maker: cell(row, map, "maker").trim(),
-      unit: cell(row, map, "unit").trim() || "式",
-      watanabePrice,
-      netPrice,
-      recommendedVendor: pickVendor(
-        cell(row, map, "recommendedVendor"),
+    items.push(
+      normalizeCableCostItemV1({
+        no: cell(row, map, "no").trim() || String(items.length + 1),
+        category: canonicalizeCostCategoryV1(cell(row, map, "category")),
+        name,
+        maker: cell(row, map, "maker").trim(),
+        unit: cell(row, map, "unit").trim() || "式",
         watanabePrice,
-        netPrice
-      ),
-      costPrice,
-      suggestedQuotePrice: suggested,
-      memo: cell(row, map, "memo").trim(),
-    });
+        netPrice,
+        recommendedVendor: pickVendor(
+          cell(row, map, "recommendedVendor"),
+          watanabePrice,
+          netPrice
+        ),
+        costPrice,
+        suggestedQuotePrice: suggested,
+        memo: cell(row, map, "memo").trim(),
+      })
+    );
   }
   return items;
 }
@@ -704,7 +762,7 @@ export async function loadCostSheetItemsV1(opts?: {
   const refresh = opts?.refresh === true;
   if (!refresh && memoryCache && nowMs - memoryCache.fetchedAtMs < CACHE_TTL_MS) {
     return {
-      items: memoryCache.items,
+      items: memoryCache.items.map((item) => normalizeCableCostItemV1(item)),
       source: "cache",
       fetchedAt: memoryCache.fetchedAt,
       stale: false,
@@ -725,7 +783,9 @@ export async function loadCostSheetItemsV1(opts?: {
       continue;
     }
     if (attempt.kind !== "csv") continue;
-    const items = parseCostSheetCsvV1(attempt.text);
+    const items = parseCostSheetCsvV1(attempt.text).map((item) =>
+      normalizeCableCostItemV1(item)
+    );
     if (!items.length) continue;
     const fetchedAt = new Date(nowMs).toISOString();
     memoryCache = { items, fetchedAt, fetchedAtMs: nowMs };
@@ -741,7 +801,7 @@ export async function loadCostSheetItemsV1(opts?: {
   }
   if (memoryCache) {
     return {
-      items: memoryCache.items,
+      items: memoryCache.items.map((item) => normalizeCableCostItemV1(item)),
       source: "cache",
       fetchedAt: memoryCache.fetchedAt,
       stale: true,
