@@ -3,9 +3,9 @@ DI赤外線センサー連動
 段階的防犯ライト制御（uasyncio）
 
 DI1=駐車場センサー / DI2=ガレージセンサー
-板橋の DI1/DI2 は A接点（NO）。
-LED消灯が正常待機、点灯が検知。
-豊島邸の B接点（NC）とは端子ごとに分ける。
+板橋の DI1/DI2 は B接点（NC）。
+LED点灯が正常待機、消灯が検知。
+正規化後の検知だけを保護へ渡す。
 DO2/CH2=外側100V 防犯ライト (GPIO18)
 DO3/CH3=100V投光器 防犯ライト (GPIO19)
 CH1 は電気錠ワンショット専用。防犯ライトでは駆動しない。
@@ -28,7 +28,7 @@ except ImportError:
 
 # OTA がこの文字列から版を読む（config.py は実機上書きしない）
 # 1.6 系のまま。製品全体の 1.2 系には合わせない。
-FIRMWARE_LOGIC_VERSION = "1.6.18"
+FIRMWARE_LOGIC_VERSION = "1.6.19"
 
 # ntptime.settime() は RTC を UTC のままにする。
 # 昼夜判定は毎回 time.time() + 32400 を JST とする。
@@ -709,8 +709,10 @@ class SecurityLightController:
     def note_chatter_level(self, di, now_ms, active):
         """張り付きへ渡すのは検知状態だけ。
 
-        板橋は A接点なので、LED点灯が検知。
-        active は正規化後。50ms は変えない。
+        active は正規化後の is_triggered。
+        板橋の DI1 と DI2 は B接点。
+        LED点灯は待機、消灯が検知。
+        50ms の確定時間は変えない。
         """
         guard = getattr(self, "chatter", None)
         if guard is None:

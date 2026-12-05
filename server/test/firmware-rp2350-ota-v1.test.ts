@@ -846,4 +846,34 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(itabashiAfter.body.pending, false);
   });
+
+  it("offers Itabashi 1.6.19 without reserving Toyoshima or Itabashi", async () => {
+    resetTislyOtaStoreForTestV1();
+    const itabashi = await request(app).get(
+      "/api/firmware/itabashi/version?firmware_version=1.6.18"
+    );
+    assert.equal(itabashi.body.pending, false);
+    assert.equal(itabashi.body.force, false);
+    assert.equal(itabashi.body.has_ota_update, false);
+    assert.equal(itabashi.body.update_required, false);
+    assert.equal(itabashi.body.version, "1.6.18");
+    assert.equal(itabashi.body.bundleVersion, "1.6.19");
+    assert.equal(
+      itabashi.body.bundleVersion,
+      logicVersion("security_light.py")
+    );
+    const toyoshima = await request(app).get(
+      "/api/firmware/toyoshima/version?firmware_version=1.2.91"
+    );
+    assert.equal(toyoshima.body.pending, false);
+    assert.equal(toyoshima.body.force, false);
+    assert.equal(toyoshima.body.has_ota_update, false);
+    assert.equal(toyoshima.body.update_required, false);
+    assert.equal(toyoshima.body.version, "1.2.91");
+    assert.equal(
+      toyoshima.body.bundleVersion,
+      logicVersion("toyoshima_security.py")
+    );
+    assert.match(toyoshima.body.bundleVersion, /^1\.2\./);
+  });
 });

@@ -18,6 +18,7 @@ import {
   parseUptimeSecV1,
 } from "./home-device-health-v1.js";
 import { opsSiteDisplayNameV1, canonicalOpsSiteKeyV1 } from "./home-ops-safety-v1.js";
+import { readReportedFirmwareVersionV1 } from "../firmware/tisly-rp2350-ota-v1.js";
 
 export const CHATTER_STAFF_TITLE_V1 =
   "【TiSLY保守】メンテナンス推奨（自動保護発動）";
@@ -136,6 +137,8 @@ interface StoreV1 {
   boots: Record<string, BootV1>;
   stages: Record<string, StageBookV1>;
   notices: Record<string, NoticeV1>;
+  /** 一度だけのデータ修復。同じ印は再実行しない */
+  resets?: string[];
 }
 
 export interface ChatterPushV1 {
@@ -182,7 +185,14 @@ let processMirror: StoreV1 | null = null;
 let fileOverride: string | null = null;
 
 function emptyStore(): StoreV1 {
-  return { slots: {}, levels: {}, boots: {}, stages: {}, notices: {} };
+  return {
+    slots: {},
+    levels: {},
+    boots: {},
+    stages: {},
+    notices: {},
+    resets: [],
+  };
 }
 
 function storePath(): string {
@@ -191,13 +201,122 @@ function storePath(): string {
 }
 
 function normalizeStore(parsed: Partial<StoreV1> | null): StoreV1 {
+  const resets = Array.isArray(parsed?.resets)
+    ? parsed.resets.filter((item) => typeof item === "string")
+    : [];
   return {
     slots: parsed?.slots ?? {},
     levels: parsed?.levels ?? {},
     boots: parsed?.boots ?? {},
     stages: parsed?.stages ?? {},
     notices: parsed?.notices ?? {},
+    resets,
   };
+}
+
+/** A接点誤認で付いた板橋の60分停止を一度消す印 */
+const ITABASHI_NC_RESET_ID_V1 =
+  "itabashi-di-nc-false-stuck-2026-12-05";
+
+let itabashiFirmwareProbe: (() => string | null) | null = null;
+
+/** テストから、申告版だけを差し替える */
+export function setItabashiReportedFirmwareForTestV1(
+  version: string | null
+): void {
+  itabashiFirmwareProbe = version == null ? null : () => version;
+}
+
+function semverBelowV1(value: string, floor: string): boolean {
+  const parse = (raw: string): number[] | null => {
+    const match = String(raw).match(/(\d+)\.(\d+)\.(\d+)/);
+    if (!match) return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+  };
+  const left = parse(value);
+  const right = parse(floor);
+  if (!left || !right) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] < right[i]) return true;
+    if (left[i] > right[i]) return false;
+  }
+  return false;
+}
+
+function reportedItabashiFirmwareV1(): string | null {
+  if (itabashiFirmwareProbe) return itabashiFirmwareProbe();
+  if (process.env.NODE_ENV === "test") return null;
+  try {
+    return readReportedFirmwareVersionV1("itabashi");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 1.6.18 以前の板橋は、LED点灯を検知と誤る。
+ * その張り付きは枠を作らない。
+ * 1.6.19 以降の申告だけ、本物の消灯を受ける。
+ * 版が未知のときは、これまでの試験を崩さない。
+ */
+function itabashiLegacyPolarityStuckV1(
+  siteId: string,
+  di: number,
+  reason: string
+): boolean {
+  if (canonicalOpsSiteKeyV1(siteId) !== "HOME-JP-ITABASHI-LIVE") {
+    return false;
+  }
+  if (di !== 1 && di !== 2) return false;
+  if (reason !== "stuck") return false;
+  const reported = reportedItabashiFirmwareV1();
+  if (!reported) return false;
+  return semverBelowV1(reported, "1.6.19");
+}
+
+function itabashiDiKeyV1(key: string): boolean {
+  if (!key.endsWith(":DI1") && !key.endsWith(":DI2")) return false;
+  const site = key.slice(0, key.lastIndexOf(":"));
+  return canonicalOpsSiteKeyV1(site) === "HOME-JP-ITABASHI-LIVE";
+}
+
+/**
+ * 誤ったA接点で残った板橋DI1/DI2の
+ * 段階3、保護タイマー、送信時刻を一度消す。
+ * 豊島邸の枠は残す。印のあとは再実行しない。
+ */
+function clearItabashiFalseContactStuckV1(store: StoreV1): boolean {
+  const done = store.resets ?? [];
+  if (done.includes(ITABASHI_NC_RESET_ID_V1)) return false;
+  const keys = new Set<string>([
+    ...Object.keys(store.slots),
+    ...Object.keys(store.levels),
+    ...Object.keys(store.stages),
+    ...Object.keys(store.notices),
+  ]);
+  let removed = false;
+  for (const key of keys) {
+    if (!itabashiDiKeyV1(key)) continue;
+    if (
+      store.slots[key] ||
+      store.levels[key] ||
+      store.stages[key] ||
+      store.notices[key]
+    ) {
+      removed = true;
+    }
+    delete store.slots[key];
+    delete store.levels[key];
+    delete store.stages[key];
+    delete store.notices[key];
+  }
+  store.resets = [...done, ITABASHI_NC_RESET_ID_V1];
+  if (removed) {
+    console.log(
+      "[chatter-protect] itabashi DI1/DI2 false-stuck reset"
+    );
+  }
+  return true;
 }
 
 function readStoreFile(): StoreV1 {
@@ -211,14 +330,20 @@ function readStoreFile(): StoreV1 {
   }
 }
 
+function applyStoreMigrations(store: StoreV1): boolean {
+  const backfilled = backfillNotices(store);
+  const cleared = clearItabashiFalseContactStuckV1(store);
+  return backfilled || cleared;
+}
+
 function loadStore(): StoreV1 {
   if (memoryMode) {
     if (!memoryStore) memoryStore = emptyStore();
-    backfillNotices(memoryStore);
+    applyStoreMigrations(memoryStore);
     return memoryStore;
   }
   if (!processMirror) processMirror = readStoreFile();
-  if (backfillNotices(processMirror)) saveStore(processMirror);
+  if (applyStoreMigrations(processMirror)) saveStore(processMirror);
   return processMirror;
 }
 
@@ -252,6 +377,7 @@ export function resetChatterProtectForTestV1(): void {
   memoryStore = emptyStore();
   processMirror = null;
   fileOverride = null;
+  itabashiFirmwareProbe = null;
 }
 
 /** テストだけ、ファイルとメモリの両方を見る。 */
@@ -940,6 +1066,16 @@ export function ingestChatterProtectV1(input: {
     di,
     phase,
   };
+  if (
+    phase === "enter" &&
+    itabashiLegacyPolarityStuckV1(
+      siteId,
+      di,
+      String(input.reason || "")
+    )
+  ) {
+    return { ...quiet, active: false };
+  }
   if (phase === "clear") {
     const current = store.slots[key];
     /* 停止中の解除は、枠も段階も動かさない。 */

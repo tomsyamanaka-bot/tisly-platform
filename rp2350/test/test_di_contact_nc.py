@@ -1,4 +1,4 @@
-"""豊島邸 B接点と板橋 A接点。ChatterGuard は検知だけを見る。"""
+"""豊島邸と板橋自宅の B接点。ChatterGuard は検知だけを見る。"""
 
 import sys
 from pathlib import Path
@@ -131,20 +131,51 @@ def test_toyoshima_nc_led_off_15s_sticks_then_led_on_clears():
     assert cleared[0]["reason"] == "stuck"
 
 
-def test_itabashi_no_led_off_is_idle_and_led_on_detects():
-    """板橋は消灯が待機、点灯が検知。豊島邸の反転は入れない。"""
+def test_unspecified_contact_stays_no():
+    """接点の未指定は A接点。指定した NC とは混ぜない。"""
     assert is_triggered(False, "NO") is False
     assert is_triggered(True, "NO") is True
     assert is_triggered(False, None) is False
-    guard = _settled_guard()
-    guard.note_level(1, 0, is_triggered(False, "NO"))
-    guard.note_level(1, STUCK_MS + 1000, is_triggered(False, "NO"))
-    assert guard.relays_paused(1) is False
-    guard.note_level(1, STUCK_MS + 2000, is_triggered(True, "NO"))
-    guard.note_level(1, STUCK_MS + 2000 + STUCK_MS, is_triggered(True, "NO"))
-    assert guard.relays_paused(1) is True
+
+
+def test_itabashi_nc_led_on_through_boot_does_not_stick():
+    """TOMS001 は点灯のまま起動15秒を超えても張り付かない。"""
+    assert is_triggered(True, "NC") is False
+    guard = ChatterGuard(boot_ms=0)
+    idle = is_triggered(True, "NC")
+    for di in (1, 2):
+        guard.note_level(di, 1000, idle)
+        guard.note_level(di, BOOT_MASK_MS - 1, idle)
+        assert guard.relays_paused(di) is False
+        guard.note_level(di, BOOT_MASK_MS, idle)
+        guard.note_level(di, BOOT_MASK_MS + STUCK_MS + 5000, idle)
+        assert guard.relays_paused(di) is False
+    assert guard.take_events() == []
+
+
+def test_itabashi_nc_led_off_fires_event_and_night_lights():
+    """消灯の瞬間に通知用心拍と夜間の DO2/DO3 が出る。"""
+    assert is_triggered(False, "NC") is True
+    notes = []
+    logs = []
+
+    def set_ch(ch, on):
+        outputs[ch] = bool(on)
+
     outputs = {}
-    ctrl = _night_itabashi(outputs)
+    ctrl = sl.SecurityLightController(set_ch, lambda: notes.append("hb"))
+    ctrl.log = lambda message: logs.append(str(message))
+    ctrl.apply_rules(
+        {
+            "version": 1,
+            "guardMode": "night_only",
+            "light_start": "18:00",
+            "light_end": "06:00",
+            "jstMinutes": 22 * 60,
+            "di1LightMode": "steady",
+            "lighting_duration_sec": 45,
+        }
+    )
     clock = {"now": 0}
 
     def ticks_ms():
@@ -164,11 +195,26 @@ def test_itabashi_no_led_off_is_idle_and_led_on_detects():
     ), patch.object(
         sl.time, "ticks_diff", ticks_diff, create=True
     ):
-        ctrl.on_di_edge(1, "on", "off")
-        assert outputs.get(2) is not True
         ctrl.on_di_edge(1, "off", "on")
+        ctrl.on_di_edge(2, "off", "on")
     assert outputs.get(2) is True
     assert outputs.get(3) is True
+    assert notes
+    assert any("security event DI1" in line for line in logs)
+    assert any("security event DI2" in line for line in logs)
+
+
+def test_itabashi_nc_led_off_sticks_then_led_on_clears():
+    """消灯が15秒で張り付き、点灯へ戻るとすぐ解ける。"""
+    guard = _settled_guard()
+    blocked = is_triggered(False, "NC")
+    guard.note_level(1, 0, blocked)
+    guard.note_level(1, STUCK_MS, blocked)
+    assert guard.relays_paused(1) is True
+    assert guard.take_events()[0]["reason"] == "stuck"
+    guard.note_level(1, STUCK_MS + 20, is_triggered(True, "NC"))
+    assert guard.relays_paused(1) is False
+    assert guard.take_events()[0]["phase"] == "clear"
 
 
 def test_chatter_five_in_ten_minutes_holds_relays_and_keeps_event():
@@ -197,17 +243,28 @@ def test_firmware_wires_contact_before_chatter():
     assert '1: "NC"' in config
     assert '2: "NC"' in config
     itabashi = (ROOT / "firmware" / "config.py").read_text(encoding="utf-8")
-    assert '1: "NO"' in itabashi
-    assert '2: "NO"' in itabashi
+    assert '1: "NC"' in itabashi
+    assert '2: "NC"' in itabashi
     itabashi_main = (ROOT / "firmware" / "main.py").read_text(encoding="utf-8")
     assert "logical_di_state" in itabashi_main
+    contact = itabashi_main[
+        itabashi_main.find("def _itabashi_contact") : itabashi_main.find(
+            "def logical_di_state"
+        )
+    ]
+    assert contact.find('return "NC"') < contact.find("DI_CONTACT")
+    light = (ROOT / "firmware" / "security_light.py").read_text(encoding="utf-8")
+    assert 'FIRMWARE_LOGIC_VERSION = "1.6.19"' in light
 
 
 if __name__ == "__main__":
     test_toyoshima_nc_idle_led_on_does_not_stick()
     test_toyoshima_nc_beam_break_fires_event_and_night_lights()
     test_toyoshima_nc_led_off_15s_sticks_then_led_on_clears()
-    test_itabashi_no_led_off_is_idle_and_led_on_detects()
+    test_unspecified_contact_stays_no()
+    test_itabashi_nc_led_on_through_boot_does_not_stick()
+    test_itabashi_nc_led_off_fires_event_and_night_lights()
+    test_itabashi_nc_led_off_sticks_then_led_on_clears()
     test_chatter_five_in_ten_minutes_holds_relays_and_keeps_event()
     test_firmware_wires_contact_before_chatter()
     print("di contact nc tests ok")

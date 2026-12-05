@@ -822,6 +822,19 @@ function summarizeKitting(site: TislyOtaSiteStateV1): TislyKittingPayloadV1 {
   };
 }
 
+/** 申告版だけ読む。配信ファイルと予約フラグは変えない */
+export function readReportedFirmwareVersionV1(
+  siteKey: TislyOtaSiteKeyV1
+): string | null {
+  try {
+    const site = loadStore().sites[siteKey];
+    if (!site) return null;
+    return pickRunningVersion(site);
+  } catch {
+    return null;
+  }
+}
+
 function pickRunningVersion(site: TislyOtaSiteStateV1): string | null {
   const versions = Object.values(site.reported)
     .map((r) => r.firmwareVersion)

@@ -167,7 +167,7 @@ def test_firmware_sources_call_the_guard():
     assert reset_body.find("_mark_ota_reboot") < reset_body.find(
         "machine.reset"
     )
-    assert 'FIRMWARE_LOGIC_VERSION = "1.6.12"' in (
+    assert 'FIRMWARE_LOGIC_VERSION = "1.6.19"' in (
         firmware / "security_light.py"
     ).read_text(encoding="utf-8")
 

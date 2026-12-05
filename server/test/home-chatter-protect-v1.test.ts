@@ -1,3 +1,5 @@
+process.env.NODE_ENV = "test";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,6 +26,7 @@ import {
   reconcileChatterProtectV1,
   releaseChatterProtectForSiteV1,
   resetChatterProtectForTestV1,
+  setItabashiReportedFirmwareForTestV1,
   useChatterProtectFileForTestV1,
 } from "../src/home/home-chatter-protect-v1.js";
 import {
@@ -755,5 +758,109 @@ describe("chatter protect auto release", () => {
     });
     assert.equal(chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active, false);
     assert.equal(chatterProtectViewV1("TOYOSHIMA001").active, false);
+  });
+
+  it("clears Itabashi stage 3 once and keeps Toyoshima", () => {
+    const file = path.join(
+      os.tmpdir(),
+      `tisly-chatter-nc-reset-${process.pid}.json`
+    );
+    const stamp = "2026-12-05T01:00:00.000Z";
+    const hold = "2026-12-05T02:00:00.000Z";
+    const slot = (di: number, name: string) => ({
+      di,
+      sensorName: name,
+      reason: "stuck",
+      since: stamp,
+      pushSent: true,
+      stage: 3,
+      holdMs: 60 * 60 * 1000,
+    });
+    const notice = {
+      stage: 3,
+      startedAt: stamp,
+      holdUntil: hold,
+      lastAlertSentAt: stamp,
+      alertStage: 3,
+    };
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        slots: {
+          "HOME-JP-ITABASHI-LIVE:DI1": slot(1, "駐車場センサー"),
+          "HOME-JP-ITABASHI-LIVE:DI2": slot(2, "ガレージセンサー"),
+          "HOME-JP-TOYOSHIMA:DI1": slot(1, "赤外線ビーム（遠）"),
+        },
+        notices: {
+          "HOME-JP-ITABASHI-LIVE:DI1": notice,
+          "HOME-JP-ITABASHI-LIVE:DI2": notice,
+          "HOME-JP-TOYOSHIMA:DI1": notice,
+        },
+        stages: {
+          "HOME-JP-ITABASHI-LIVE:DI1": { stage: 3, clearedAt: stamp },
+          "HOME-JP-ITABASHI-LIVE:DI2": { stage: 3, clearedAt: stamp },
+          "HOME-JP-TOYOSHIMA:DI1": { stage: 3, clearedAt: stamp },
+        },
+        levels: {
+          "HOME-JP-ITABASHI-LIVE:DI1": { active: true, at: stamp },
+        },
+        boots: {},
+      })
+    );
+    try {
+      useChatterProtectFileForTestV1(file);
+      assert.equal(chatterProtectViewV1("TOMS001").active, false);
+      assert.equal(chatterProtectViewV1("TOYOSHIMA001").active, true);
+      const saved = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        resets?: string[];
+        notices: Record<string, { lastAlertSentAt?: string }>;
+        stages: Record<string, { stage?: number }>;
+        slots: Record<string, { stage?: number }>;
+      };
+      assert.equal(saved.notices["HOME-JP-ITABASHI-LIVE:DI1"], undefined);
+      assert.equal(saved.notices["HOME-JP-ITABASHI-LIVE:DI2"], undefined);
+      assert.equal(saved.stages["HOME-JP-ITABASHI-LIVE:DI1"], undefined);
+      assert.equal(saved.slots["HOME-JP-ITABASHI-LIVE:DI1"], undefined);
+      assert.equal(
+        saved.notices["HOME-JP-TOYOSHIMA:DI1"]?.lastAlertSentAt,
+        stamp
+      );
+      assert.equal(saved.slots["HOME-JP-TOYOSHIMA:DI1"]?.stage, 3);
+      assert.ok(
+        saved.resets?.includes("itabashi-di-nc-false-stuck-2026-12-05")
+      );
+
+      setItabashiReportedFirmwareForTestV1("1.6.18");
+      const ignored = ingestChatterProtectV1({
+        siteId: "TOMS001",
+        di: 1,
+        sensorName: "駐車場センサー",
+        phase: "enter",
+        reason: "stuck",
+        nowMs: T0,
+      });
+      assert.equal(ignored.staffPush, null);
+      assert.equal(chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active, false);
+      assert.equal(chatterProtectViewV1("TOYOSHIMA001").active, true);
+
+      setItabashiReportedFirmwareForTestV1("1.6.19");
+      const real = ingestChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        di: 2,
+        sensorName: "ガレージセンサー",
+        phase: "enter",
+        reason: "stuck",
+        nowMs: T0,
+      });
+      assert.equal(real.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+      assert.equal(chatterProtectViewV1("TOMS001").active, true);
+      useChatterProtectFileForTestV1(file);
+      assert.equal(chatterProtectViewV1("TOMS001").active, true);
+      assert.equal(chatterProtectViewV1("TOYOSHIMA001").active, true);
+    } finally {
+      setItabashiReportedFirmwareForTestV1(null);
+      resetChatterProtectForTestV1();
+      fs.rmSync(file, { force: true });
+    }
   });
 });

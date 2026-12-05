@@ -60,8 +60,13 @@ try:
     from lib.tisly_chatter_guard import is_triggered as _contact_triggered
 except ImportError:
     def _contact_triggered(raw_on, contact="NO"):
-        # ライブラリが無いときは A接点。点灯が検知。
-        return bool(raw_on)
+        # ライブラリが無いときの同じ判定。
+        # B接点は消灯を検知、点灯は待機。
+        led = bool(raw_on)
+        text = str(contact or "NO").strip().upper()
+        if text in ("NC", "B", "B接点"):
+            return not led
+        return led
 
 try:
     from tisly_ota import has_ota_update_from_body
@@ -569,7 +574,26 @@ def read_di_state(di):
 
 def _itabashi_contact(di):
 
-    """板橋は A接点。表が無い端子も NO。"""
+    """DI1 と DI2 は B接点（NC）。
+
+    基板LEDの点灯が正常待機。
+    検知と断線は LED の消灯。
+    config.py は OTA で置換しない。
+    残った A接点より、この指定を優先する。
+    表に無い端子は A接点（NO）。
+    """
+
+    try:
+
+        num = int(di)
+
+    except Exception:
+
+        num = 0
+
+    if num in (1, 2):
+
+        return "NC"
 
     table = getattr(config, "DI_CONTACT", None)
 
@@ -589,9 +613,9 @@ def logical_di_state(di):
 
     """LED生値を検知の on/off に揃える。
 
-    板橋自宅は A接点（NO）。
-    LED消灯が正常待機、点灯が検知。
-    豊島邸の B接点にはここではしない。
+    板橋の DI1 と DI2 は B接点（NC）。
+    LED点灯が正常待機、消灯が検知。
+    ChatterGuard へはこの結果だけを渡す。
     """
 
     raw_on = read_di_state(di) == "on"

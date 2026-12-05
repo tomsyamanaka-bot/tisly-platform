@@ -416,6 +416,7 @@ function ensureDiSensorOnSiteV1(
     y: di === 1 ? 10 : 36,
     state: "normal",
     deviceId: di === 1 ? "RP2350-DI1" : "RP2350-DI2",
+    contactType: "NC",
   };
   // ガレージ部屋があれば DI2 を寄せる
   if (di === 2) {
