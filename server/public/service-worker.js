@@ -19,7 +19,8 @@
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
 // チャタリング段階の画面は v2639。
-const SW_VERSION = "tisly-pwa-v2640-nvr-ftp";
+const SW_VERSION = "tisly-pwa-v2641-hub-login";
+/* tisly-pwa-v2640-nvr-ftp */
 /* tisly-pwa-v2639-chatter-stage */
 /* tisly-pwa-v2637-line-quote-labor */
 /* tisly-pwa-v2636-survey-abbr */
@@ -518,6 +519,11 @@ function isCustomerFreshAsset(pathname) {
     pathname === "/app/security-v1" ||
     pathname.startsWith("/js/features/security/") ||
     pathname === "/js/tisly-auth-realm-v1.js" ||
+    pathname === "/app" ||
+    pathname === "/app/" ||
+    pathname === "/app-hub.html" ||
+    pathname === "/js/app-hub.js" ||
+    pathname === "/css/app-hub.css" ||
     pathname.startsWith("/css/features/security/") ||
     pathname.startsWith("/js/customer-") ||
     pathname === "/css/customer-v1.css" ||
@@ -620,6 +626,11 @@ function shouldBypassHttpCache(pathname) {
     pathname.startsWith("/js/features/home/") ||
     pathname.startsWith("/js/features/security/") ||
     pathname === "/js/tisly-auth-realm-v1.js" ||
+    pathname === "/js/app-hub.js" ||
+    pathname === "/css/app-hub.css" ||
+    pathname === "/app" ||
+    pathname === "/app/" ||
+    pathname === "/app-hub.html" ||
     pathname === "/security-v1" ||
     pathname === "/security-v1.html" ||
     pathname === "/app/security" ||

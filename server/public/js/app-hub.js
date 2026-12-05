@@ -740,11 +740,11 @@ async function loadHubInfraCare(role) {
 
 async function loadHubApps() {
   const token = sessionStorage.getItem(TOKEN_KEY);
-  if (!token) return;
+  if (!token) return false;
   const res = await fetch("/api/pwa/hub", {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   const data = await res.json();
   document.getElementById("login-panel").hidden = true;
   document.getElementById("hub-apps-panel").hidden = false;
@@ -788,6 +788,77 @@ async function loadHubApps() {
   ensurePracticalNav(data.showPracticalNav === true);
   bindHubPushBarV1();
   bindAttendanceCardV1();
+  return true;
+}
+
+async function platformLogin(username, password) {
+  const res = await fetch("/api/auth/login?t=" + Date.now(), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+    cache: "no-store",
+    body: JSON.stringify({ username, password }),
+  });
+  const body = await res.json().catch(() => ({}));
+  return { ok: res.ok && Boolean(body?.token), status: res.status, body };
+}
+
+async function submitHubLogin() {
+  const err = document.getElementById("hub-login-error");
+  const btn = document.getElementById("btn-hub-login");
+  if (err) err.textContent = "";
+  const code = normalizeCustomerCodeV1(
+    document.getElementById("hub-customer-code")?.value || ""
+  );
+  const username = String(
+    document.getElementById("hub-username")?.value || ""
+  ).trim();
+  const password = String(
+    document.getElementById("hub-password")?.value || ""
+  );
+  if (!username || !password) {
+    if (err) err.textContent = "ユーザー名とパスワードを入力してください。";
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "ログイン中…";
+  }
+  try {
+    let result = await customerLogin(code, username, password);
+    if (!result.ok || !result.body?.token) {
+      const admin = await platformLogin(username, password);
+      if (admin.ok) result = admin;
+      else if (!result.ok) result = result.status ? result : admin;
+    }
+    if (!result.ok || !result.body?.token) {
+      if (err) {
+        err.textContent = result.body?.totpRequired
+          ? "管理者は確認コードが必要です。いつもの顧客コードとユーザー名で入ってください。"
+          : friendlyLoginError(result.body, result.status);
+      }
+      return;
+    }
+    setCustomerToken(result.body.token, code || result.body.user?.customerCode || "");
+    if (code) sessionStorage.setItem("tisly_customer_code", code);
+    const opened = await loadHubApps();
+    if (!opened && err) {
+      err.textContent =
+        "パスワードは確認できましたが、アプリを開けませんでした。もう一度押してください。";
+    }
+  } catch {
+    if (err) {
+      err.textContent =
+        "通信できませんでした。電波を確認して、もう一度押してください。";
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "ログイン";
+    }
+  }
 }
 
 function bindAttendanceCardV1() {
@@ -835,23 +906,17 @@ function ensurePracticalNav(show) {
   hubNav.setBackVisible(false);
 }
 
-document.getElementById("btn-hub-login")?.addEventListener("click", async () => {
-  const err = document.getElementById("hub-login-error");
-  err.textContent = "";
-  const code = normalizeCustomerCodeV1(
-    document.getElementById("hub-customer-code").value
-  );
-  const username = document.getElementById("hub-username").value.trim();
-  const password = document.getElementById("hub-password").value;
-  const { ok, status, body } = await customerLogin(code, username, password);
-  if (!ok) {
-    err.textContent = friendlyLoginError(body, status);
-    return;
-  }
-  setCustomerToken(body.token, code);
-  sessionStorage.setItem("tisly_customer_code", code);
-  await loadHubApps();
+document.getElementById("btn-hub-login")?.addEventListener("click", () => {
+  void submitHubLogin();
 });
+
+for (const id of ["hub-customer-code", "hub-username", "hub-password"]) {
+  document.getElementById(id)?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void submitHubLogin();
+  });
+}
 
 document.getElementById("btn-hub-sync-inline")?.addEventListener("click", () => {
   syncHubSnapshot().then(() => loadHubApps());
@@ -863,10 +928,17 @@ if (sessionStorage.getItem(TOKEN_KEY)) {
   if (!navigator.onLine) {
     const code = sessionStorage.getItem("tisly_customer_code") || "TOMS001";
     renderHubFromCache(code).then((ok) => {
-      if (!ok) loadHubApps();
+      if (!ok) void loadHubApps();
     });
   } else {
-    loadHubApps();
+    void loadHubApps().then((opened) => {
+      const err = document.getElementById("hub-login-error");
+      const login = document.getElementById("login-panel");
+      if (!opened && err && login && !login.hidden && !err.textContent) {
+        err.textContent =
+          "前回のログインでは開けません。パスワードを入れて入り直してください。";
+      }
+    });
   }
 }
 // 未ログイン時は下部ナビを出さない（ログイン後に ensurePracticalNav）

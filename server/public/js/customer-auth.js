@@ -5,6 +5,7 @@ import {
   CUSTOMER_TOKEN_KEY,
   STAFF_TOKEN_KEY,
   pickRealmTokenV1,
+  resolveSurfaceAuthorizationV1,
   surfaceFromPathV1,
   tokenRealmV1,
 } from "./tisly-auth-realm-v1.js";
@@ -112,9 +113,12 @@ function usableTokenV1(token) {
 export function getCustomerToken() {
   const surface = currentSurface();
   /* お客様画面は施主の鍵だけ。
-     社内画面は社内の鍵だけ。混ぜない。 */
+     社内画面は社内鍵を先に使い、無ければログインした鍵を残す。 */
   if (surface === "customer") return tokenForSurface("customer");
-  if (surface === "staff") return tokenForSurface("staff");
+  /* 社内鍵が無い /app は、いまログインした顧客鍵で入る */
+  if (surface === "staff") {
+    return tokenForSurface("staff") || tokenForSurface("customer");
+  }
   return tokenForSurface("staff") || tokenForSurface("customer");
 }
 
@@ -212,38 +216,40 @@ try {
       const path =
         typeof location !== "undefined" ? location.pathname || "" : "";
       const surface = surfaceFromPathV1(path);
-      const wanted =
-        surface === "customer"
-          ? tokenForSurface("customer")
-          : surface === "staff"
-            ? tokenForSurface("staff")
-            : tokenForSurface("staff") || tokenForSurface("customer");
+      const staffToken = tokenForSurface("staff");
+      const customerToken = tokenForSurface("customer");
       const existing = String(headers.get("Authorization") || "").replace(
         /^Bearer\s+/i,
         ""
       );
       const existingRealm = tokenRealmV1(existing);
-      /* 画面と違う鍵は外す。顧客鍵を /app へ残さない。
-         検知画像だけは、社内鍵が無い施主ログインを残す。 */
+      /* 社内鍵があればそれを使う。
+         無ければログインした顧客鍵を残す。消すと /app に入れない。
+         検知画像は、社内鍵が無い施主ログインを残す。 */
       const keepNvrCustomer = keepCustomerBearerOnStaffNvrV1({
         surface,
         url,
-        wanted,
+        wanted: staffToken,
         existingRealm,
       });
       if (surface === "staff" || surface === "customer") {
-        if (keepNvrCustomer) {
-          /* 施主の鍵のまま検知画像APIへ渡す */
-        } else if (wanted && existingRealm !== surface) {
-          headers.set("Authorization", `Bearer ${wanted}`);
-        } else if (!wanted && existing && existingRealm !== surface) {
-          headers.delete("Authorization");
-        } else if (!existing && wanted) {
-          headers.set("Authorization", `Bearer ${wanted}`);
+        if (!keepNvrCustomer) {
+          const next = resolveSurfaceAuthorizationV1({
+            surface,
+            existing,
+            existingRealm,
+            staff: staffToken,
+            customer: customerToken,
+          });
+          if (next) headers.set("Authorization", `Bearer ${next}`);
+          else headers.delete("Authorization");
         }
         headers.set("X-Tisly-Surface", surface);
-      } else if (!headers.has("Authorization") && wanted) {
-        headers.set("Authorization", `Bearer ${wanted}`);
+      } else if (!headers.has("Authorization") && (staffToken || customerToken)) {
+        headers.set(
+          "Authorization",
+          `Bearer ${staffToken || customerToken}`
+        );
       }
       if (
         surface !== "staff" &&

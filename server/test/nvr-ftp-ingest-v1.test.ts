@@ -25,6 +25,7 @@ import {
 import {
   keepCustomerBearerOnStaffNvrV1,
   nvrSnapshotTokenV1,
+  resolveSurfaceAuthorizationV1,
 } from "../public/js/tisly-auth-realm-v1.js";
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
@@ -329,6 +330,51 @@ describe("nvr ftp ingest", () => {
         existingRealm: "customer",
       }),
       false
+    );
+  });
+
+  it("keeps the logged-in customer token on /app when no staff token exists", () => {
+    const customer = "customer-session-token";
+    const staff = "staff-session-token";
+    assert.equal(
+      resolveSurfaceAuthorizationV1({
+        surface: "staff",
+        existing: customer,
+        existingRealm: "customer",
+        staff: "",
+        customer,
+      }),
+      customer
+    );
+    assert.equal(
+      resolveSurfaceAuthorizationV1({
+        surface: "staff",
+        existing: customer,
+        existingRealm: "customer",
+        staff,
+        customer,
+      }),
+      staff
+    );
+    assert.equal(
+      resolveSurfaceAuthorizationV1({
+        surface: "staff",
+        existing: "stray",
+        existingRealm: "customer",
+        staff: "",
+        customer: "",
+      }),
+      ""
+    );
+    assert.equal(
+      resolveSurfaceAuthorizationV1({
+        surface: "customer",
+        existing: customer,
+        existingRealm: "customer",
+        staff,
+        customer,
+      }),
+      customer
     );
   });
 });

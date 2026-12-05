@@ -73,6 +73,12 @@ export function friendlyLoginError(body, status) {
     return "";
   }
   const err = body?.error || "";
+  if (status === 429) {
+    return "しばらく待ってから、もう一度ログインしてください。";
+  }
+  if (status === 423 || /locked/i.test(err)) {
+    return "試行が多すぎてロックされています。しばらくしてから入り直してください。";
+  }
   if (status === 401 || /password|パスワード|認証/i.test(err)) {
     return "パスワードが違うようです。入力し直すか、担当者に確認してください。";
   }

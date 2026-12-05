@@ -66,7 +66,7 @@
   width: 100%;
   font-size: 1.05rem;
   font-weight: 700;
-  min-height: 48px;
+  min-height: 56px;
   margin-top: 0.5rem;
   box-shadow: 0 4px 12px rgba(91, 124, 250, 0.35);
 }
@@ -228,7 +228,15 @@
 }
 .error {
   color: #d9534f;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+#hub-login-error {
+  margin: 0.7rem 0 0;
+}
+.btn-login-friendly:disabled {
+  opacity: 0.72;
+  cursor: wait;
 }
 .hub-app-grid {
   display: grid;

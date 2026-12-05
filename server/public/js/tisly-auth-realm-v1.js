@@ -126,6 +126,33 @@ export function nvrSnapshotTokenV1(input) {
   return pickRealmTokenV1({ surface: "customer", ...cleaned });
 }
 
+/**
+ * その画面の API に載せる Bearer。
+ * 社内画面は社内鍵を先に使う。
+ * 社内鍵が無いときは、ログインした顧客鍵を消さない。
+ * どちらも無い迷子の鍵だけ外す。
+ */
+export function resolveSurfaceAuthorizationV1(input) {
+  const surface =
+    input?.surface === "customer"
+      ? "customer"
+      : input?.surface === "staff"
+        ? "staff"
+        : "unknown";
+  const existing = String(input?.existing || "");
+  const staff = String(input?.staff || "");
+  const customer = String(input?.customer || "");
+  const wanted = surface === "customer" ? customer : staff || customer;
+  if (surface !== "staff" && surface !== "customer") {
+    return existing || wanted;
+  }
+  const existingRealm = String(input?.existingRealm || "");
+  if (wanted && existingRealm !== surface) return wanted;
+  if (!wanted && existing && existingRealm !== surface) return "";
+  if (!existing && wanted) return wanted;
+  return existing;
+}
+
 /** 社内画面で社内鍵が無いとき、検知画像APIの施主鍵は外さない */
 export function keepCustomerBearerOnStaffNvrV1(input) {
   const surface = input?.surface === "staff" ? "staff" : "";
