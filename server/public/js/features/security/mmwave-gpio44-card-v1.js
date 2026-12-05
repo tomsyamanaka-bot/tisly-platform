@@ -3,7 +3,7 @@
  * 保存中の秒数は、ポーリングで戻さない。
  */
 
-import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { getTislySessionHeadersV1 } from "../../customer-auth.js?v=2641";
 import { showViewportToast } from "./toast-viewport-v1.js";
 
 const SITE_ID = "HOME-JP-ITABASHI-LIVE";

@@ -23,7 +23,7 @@ import {
   setSecurityHistorySiteIdV1,
 } from "./security-history-modal-v1.js";
 
-import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { getTislySessionHeadersV1 } from "../../customer-auth.js?v=2641";
 import { displayedLightWindowV1 } from "./light-schedule-window-v1.js";
 import {
   socFloorIconSvg,

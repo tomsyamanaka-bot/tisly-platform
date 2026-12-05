@@ -6,7 +6,7 @@
  * 保持し、Security 画面の出し分けに使う。
  */
 
-import { normalizeCustomerCodeV1 } from "./customer-auth.js";
+import { normalizeCustomerCodeV1 } from "./customer-auth.js?v=2641";
 
 const TOKEN_KEY = "tisly_token";
 const ADMIN_TOKEN_KEY = "tisly_admin_token";

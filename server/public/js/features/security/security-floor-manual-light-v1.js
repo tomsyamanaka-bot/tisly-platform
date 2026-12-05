@@ -5,7 +5,7 @@
 
 import { showViewportToast } from "./toast-viewport-v1.js";
 import { resolveHomeSiteId } from "./security-floor-remote-config-v1.js";
-import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { getTislySessionHeadersV1 } from "../../customer-auth.js?v=2641";
 
 const HOME_API = "/api/home/v1";
 

@@ -8,8 +8,36 @@ import {
   LEGACY_ADMIN_TOKEN_KEY,
   LEGACY_SESSION_TOKEN_KEY,
   STAFF_TOKEN_KEY,
-  nvrSnapshotTokenV1,
-} from "../../tisly-auth-realm-v1.js";
+  decodeTokenPayloadV1,
+  pickRealmTokenV1,
+} from "../../tisly-auth-realm-v1.js?v=2641";
+
+function tokenStillValidV1(token) {
+  const value = String(token || "").trim();
+  if (!value) return "";
+  const payload = decodeTokenPayloadV1(value);
+  if (!payload || payload.exp == null || payload.exp === "") return value;
+  const expMs = Number(payload.exp) * 1000;
+  if (!Number.isFinite(expMs)) return value;
+  if (expMs <= Date.now() + 5000) return "";
+  return value;
+}
+
+function nvrSnapshotTokenV1(input) {
+  const surface = input?.surface === "customer" ? "customer" : "staff";
+  const cleaned = {
+    staff: tokenStillValidV1(input?.staff),
+    customer: tokenStillValidV1(input?.customer),
+    legacyAdmin: tokenStillValidV1(input?.legacyAdmin),
+    legacySession: tokenStillValidV1(input?.legacySession),
+  };
+  if (surface === "customer") {
+    return pickRealmTokenV1({ surface: "customer", ...cleaned });
+  }
+  const staff = pickRealmTokenV1({ surface: "staff", ...cleaned });
+  if (staff) return staff;
+  return pickRealmTokenV1({ surface: "customer", ...cleaned });
+}
 
 const SNAP_API = "/api/nvr-ftp/v1/snapshots";
 

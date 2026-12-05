@@ -7,7 +7,7 @@ import {
   resolveHomeSiteId,
   showSecurityRemoteToastV1,
 } from "./security-floor-remote-config-v1.js";
-import { getTislySessionHeadersV1 } from "../../customer-auth.js";
+import { getTislySessionHeadersV1 } from "../../customer-auth.js?v=2641";
 
 const HOME_API = "/api/home/v1";
 const RELAY_PULSE_API = "/api/devices/rp2350/relay/1/pulse";

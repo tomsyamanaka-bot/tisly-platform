@@ -31,7 +31,7 @@ import {
   setToyoshimaCustomerPane,
   startToyoshimaPolling,
   stopToyoshimaPolling,
-} from "./toyoshima-security-dashboard-v1.js";
+} from "./toyoshima-security-dashboard-v1.js?v=2641";
 import { fetchToyoshimaStatus } from "./use-toyoshima-status-v1.js";
 import {
   isWashmateSecuritySite,
@@ -50,7 +50,7 @@ import {
   useItabashiStatus,
 } from "./use-itabashi-status-v1.js";
 import { syncMatrixLidarCard } from "./matrix-lidar-card-v1.js";
-import { syncMmwaveGpio44Card } from "./mmwave-gpio44-card-v1.js";
+import { syncMmwaveGpio44Card } from "./mmwave-gpio44-card-v1.js?v=2641";
 import {
   paintCustomerAssureCardV1,
   startCustomerAssureStatusV1,
@@ -71,7 +71,7 @@ import {
   bindSecurityHistoryModalV1,
   setSecurityHistorySiteIdV1,
 } from "./security-history-modal-v1.js";
-import { bootNvrSnapshotUiV1 } from "./nvr-snapshot-card-v1.js";
+import { bootNvrSnapshotUiV1 } from "./nvr-snapshot-card-v1.js?v=2641";
 
 const HOME_API = "/api/home/v1";
 const SECURITY_ASSET_COMMIT_KEY = "tisly-security-customer-commit";

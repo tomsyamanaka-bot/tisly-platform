@@ -1,10 +1,10 @@
 import { apiGet, apiPost, getAdminToken, setAdminToken } from "./api.js";
-import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js?v=2641";
 import {
   customerCodeFromPath,
   setCustomerToken,
   clearCustomerToken,
-} from "./customer-auth.js";
+} from "./customer-auth.js?v=2641";
 import { isStandalonePwa, renderPwaTopbar, setPwaTopbarVisible } from "./tisly-pwa-shell.js";
 
 const EXPECTED_SHELL_VERSION = "2381";

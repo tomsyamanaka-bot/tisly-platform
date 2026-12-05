@@ -4,11 +4,23 @@ import { DEFAULT_FETCH_TIMEOUT_MS, fetchJson } from "./tisly-fetch-v1.js";
 import {
   CUSTOMER_TOKEN_KEY,
   STAFF_TOKEN_KEY,
-  keepCustomerBearerOnStaffNvrV1,
   pickRealmTokenV1,
   surfaceFromPathV1,
   tokenRealmV1,
 } from "./tisly-auth-realm-v1.js";
+
+function keepCustomerBearerOnStaffNvrV1(input) {
+  const surface = input?.surface === "staff" ? "staff" : "";
+  const url = String(input?.url || "");
+  const wanted = String(input?.wanted || "");
+  const existingRealm = String(input?.existingRealm || "");
+  return (
+    surface === "staff" &&
+    url.includes("/api/nvr-ftp/v1/") &&
+    !wanted &&
+    existingRealm === "customer"
+  );
+}
 
 const ADMIN_TOKEN_KEY = "tisly_admin_token";
 const SESSION_TOKEN_KEY = "tisly_token";

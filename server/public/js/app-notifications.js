@@ -1,5 +1,5 @@
 import { renderPwaTopbar } from "./tisly-pwa-shell.js";
-import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js?v=2641";
 
 const TOKEN_KEY = "tisly_token";
 let searchDebounce;

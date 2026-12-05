@@ -3,9 +3,9 @@ import {
   renderPropertyList,
   renderNotifications,
 } from "./customer-shared-v1.js";
-import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js?v=2641";
 import { goCustomerBack, initCustomerPage, navigateCustomer } from "./customer-nav-v1.js";
-import { requireCustomerSession } from "./customer-tenant-session-v1.js";
+import { requireCustomerSession } from "./customer-tenant-session-v1.js?v=2641";
 
 const main = document.getElementById("main-content");
 const customerCode = location.pathname.split("/").filter(Boolean)[1] || "TOMS001";

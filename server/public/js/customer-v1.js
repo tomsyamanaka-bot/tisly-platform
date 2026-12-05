@@ -16,7 +16,7 @@ import {
   loadTenantProfile,
   loginCustomer,
   markCustomerChromeAuthed,
-} from "./customer-tenant-session-v1.js";
+} from "./customer-tenant-session-v1.js?v=2641";
 import {
   filterTesterHomeCards,
   isTesterCustomerCode,
@@ -35,7 +35,7 @@ import {
   applyToyoshimaHardwareStatus,
   useToyoshimaStatus,
 } from "./features/security/use-toyoshima-status-v1.js";
-import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js?v=2641";
 import {
   fetchItabashiStatus,
   applyItabashiHardwareStatus,
