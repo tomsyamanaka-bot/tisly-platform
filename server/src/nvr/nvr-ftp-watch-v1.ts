@@ -87,6 +87,6 @@ export function startNvrFtpIngestV1(): void {
     );
   });
   console.log(
-    `[nvr-ftp] watching ${defaultNvrFtpInboxDirV1()}`
+    `[nvr-ftp] watching ${defaultNvrFtpInboxDirV1()} recursive`
   );
 }

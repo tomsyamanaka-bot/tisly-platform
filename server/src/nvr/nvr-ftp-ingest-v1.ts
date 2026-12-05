@@ -38,6 +38,16 @@ export interface NvrFtpIngestResultV1 {
 }
 
 const stableState = new Map<string, { size: number; since: number }>();
+const scanNotes = new Set<string>();
+
+/** 同じ経路のログは一度だけ出す。 */
+function noteScanV1(level: "log" | "error", line: string): void {
+  if (scanNotes.has(line)) return;
+  if (scanNotes.size > 4000) scanNotes.clear();
+  scanNotes.add(line);
+  if (level === "error") console.error(line);
+  else console.log(line);
+}
 
 export function isNvrJpegNameV1(name: string): boolean {
   const base = path.basename(name);
@@ -207,18 +217,59 @@ export async function ingestStableJpegV1(input: {
   };
 }
 
+/**
+ * リンクは辿らない。
+ * 種別不明のときは lstat で見る。
+ */
+function classifyFtpEntryV1(
+  dirent: fs.Dirent,
+  full: string
+): "dir" | "file" | "skip" {
+  if (dirent.isSymbolicLink()) return "skip";
+  if (dirent.isDirectory()) return "dir";
+  if (dirent.isFile()) return "file";
+  try {
+    const st = fs.lstatSync(full);
+    if (st.isSymbolicLink()) return "skip";
+    if (st.isDirectory()) return "dir";
+    if (st.isFile()) return "file";
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    noteScanV1("error", `[nvr-ftp] stat failed ${full} ${code}`);
+  }
+  return "skip";
+}
+
+/**
+ * 現場フォルダの配下を再帰で全部見る。
+ * jpg と jpeg は大文字でも拾う。
+ * 読めない経路は一度だけログに残す。
+ */
 function walkJpegsV1(dir: string, out: string[]): void {
   let entries: fs.Dirent[] = [];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    noteScanV1("error", `[nvr-ftp] readdir failed ${dir} ${code}`);
     return;
   }
   for (const ent of entries) {
-    if (ent.name.startsWith(".")) continue;
+    if (!ent.name || ent.name.startsWith(".")) continue;
     const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) walkJpegsV1(full, out);
-    else if (ent.isFile() && isNvrJpegNameV1(ent.name)) out.push(full);
+    const kind = classifyFtpEntryV1(ent, full);
+    if (kind === "dir") {
+      noteScanV1("log", `[nvr-ftp] subdir ${full}`);
+      walkJpegsV1(full, out);
+      continue;
+    }
+    if (kind !== "file") continue;
+    if (!isNvrJpegNameV1(ent.name)) {
+      noteScanV1("log", `[nvr-ftp] ignore ${full}`);
+      continue;
+    }
+    noteScanV1("log", `[nvr-ftp] seen ${full}`);
+    out.push(full);
   }
 }
 

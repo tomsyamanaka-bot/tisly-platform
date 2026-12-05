@@ -38,6 +38,7 @@ describe("nvr ftp ingest", () => {
   it("accepts jpeg names and magic", () => {
     assert.equal(isNvrJpegNameV1("cam.JPG"), true);
     assert.equal(isNvrJpegNameV1("cam.jpeg"), true);
+    assert.equal(isNvrJpegNameV1("image.JPEG"), true);
     assert.equal(isNvrJpegNameV1(".cam.jpg"), false);
     assert.equal(isNvrJpegNameV1("cam.tmp"), false);
     assert.equal(hasJpegMagicV1(jpeg), true);
@@ -177,6 +178,38 @@ describe("nvr ftp ingest", () => {
     assert.equal(calls.length, 2);
   });
 
+  it("ingests nested uppercase H.VIEW jpegs", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tisly-nvr-nest-"));
+    const inbox = path.join(dir, "ftp");
+    const nested = path.join(inbox, "TOMS001", "20261205", "D1");
+    fs.mkdirSync(nested, { recursive: true });
+    fs.writeFileSync(path.join(nested, "image.JPG"), jpeg);
+    fs.writeFileSync(path.join(nested, "photo.JPEG"), jpeg);
+    fs.writeFileSync(path.join(nested, "readme.txt"), Buffer.from("keep"));
+    const store = createMemoryNvrSnapshotStoreV1();
+    const calls: string[] = [];
+    const opts = {
+      inboxDir: inbox,
+      snapshotRoot: path.join(dir, "snaps"),
+      publicBase: "https://tisly.jp",
+      tenants: tenants(),
+      store,
+      nowMs: 5_000,
+      stableMs: 0,
+      notify: async (event: { id: string }) => {
+        calls.push(event.id);
+      },
+    };
+    assert.equal(await scanFtpInboxOnceV1(opts), 0);
+    const stored = await scanFtpInboxOnceV1(opts);
+    assert.equal(stored, 2);
+    assert.equal(calls.length, 1);
+    assert.equal(fs.existsSync(path.join(nested, "image.JPG")), false);
+    assert.equal(fs.existsSync(path.join(nested, "photo.JPEG")), false);
+    assert.equal(fs.readFileSync(path.join(nested, "readme.txt"), "utf8"), "keep");
+    assert.equal(store.listRecent(10).length, 2);
+  });
+
   it("leaves non-jpeg files in the inbox", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tisly-nvr-txt-"));
     const home = path.join(dir, "ftp", "TOMS001");
@@ -263,12 +296,22 @@ describe("nvr ftp ingest", () => {
     const root = path.resolve(process.cwd(), "..");
     const setup = fs.readFileSync(path.join(root, "scripts/setup-tisly-vsftpd.sh"), "utf8");
     const add = fs.readFileSync(path.join(root, "scripts/add_ftp_tenant.sh"), "utf8");
+    const parents = fs.readFileSync(path.join(root, "scripts/tisly-ftp-parents.c"), "utf8");
     assert.match(setup, /listen_port=55221/);
     assert.match(setup, /pasv_min_port=40000/);
     assert.match(setup, /pasv_max_port=40100/);
     assert.match(setup, /chroot_local_user=YES/);
+    assert.match(setup, /local_umask=022/);
+    assert.match(setup, /idle_session_timeout=7200/);
+    assert.match(setup, /connect_from_port_20=YES/);
+    assert.match(setup, /xferlog_file=\/var\/log\/vsftpd\.log/);
+    assert.doesNotMatch(setup, /log_ftp_protocol=YES/);
+    assert.match(setup, /install-tisly-ftp-parents\.sh/);
+    assert.match(parents, /geteuid/);
+    assert.match(parents, /ENOENT/);
     assert.match(setup, /toms001/);
     assert.match(add, /TOMS001/);
+    assert.match(add, /CRED_FILE/);
     assert.doesNotMatch(setup, /FTP_PASSWORD=/);
     assert.doesNotMatch(add, /password123/i);
   });

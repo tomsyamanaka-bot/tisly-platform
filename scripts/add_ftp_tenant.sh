@@ -43,8 +43,13 @@ if ! id "$FTP_USER" >/dev/null 2>&1; then
 fi
 usermod --home "$HOME_DIR" --shell /usr/sbin/nologin "$FTP_USER"
 
+CRED_FILE="${CRED_DIR}/${TENANT_CODE}"
 if [[ -n "${TISLY_FTP_PASSWORD:-}" ]]; then
   PASSWORD="$TISLY_FTP_PASSWORD"
+elif [[ -s "$CRED_FILE" ]]; then
+  # 既存の現場パスワードは維持する。
+  # 再実行で録画機を締め出さない。
+  PASSWORD="$(tr -d '\r\n' < "$CRED_FILE")"
 else
   raw="$(openssl rand -base64 48)"
   PASSWORD="$(printf '%s' "$raw" | tr -dc 'A-Za-z0-9' | cut -c1-20)"

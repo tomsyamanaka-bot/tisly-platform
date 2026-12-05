@@ -36,7 +36,7 @@ listen_port=55221
 anonymous_enable=NO
 local_enable=YES
 write_enable=YES
-local_umask=077
+local_umask=022
 chroot_local_user=YES
 allow_writeable_chroot=YES
 secure_chroot_dir=/var/run/vsftpd/empty
@@ -55,6 +55,12 @@ seccomp_sandbox=NO
 tcp_wrappers=NO
 syslog_enable=YES
 ftpd_banner=TiSLY NVR FTP
+idle_session_timeout=7200
+data_connection_timeout=300
+connect_from_port_20=YES
+port_enable=YES
+xferlog_enable=YES
+xferlog_file=/var/log/vsftpd.log
 EOF
 
 if ! grep -qx '/usr/sbin/nologin' /etc/shells; then
@@ -62,6 +68,8 @@ if ! grep -qx '/usr/sbin/nologin' /etc/shells; then
 fi
 
 touch /etc/vsftpd.userlist
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+bash "${SCRIPT_DIR}/install-tisly-ftp-parents.sh"
 systemctl enable vsftpd
 systemctl restart vsftpd
 
