@@ -112,8 +112,8 @@ const ITABASHI_BLUEPRINT: CustomerSiteDeviceBlueprintV1 = {
   defaultScheduleEnd: "06:00",
   defaultDi1Label: "駐車場センサー",
   defaultDi2Label: "ガレージセンサー",
-  di1Contact: "NO",
-  di2Contact: "NO",
+  di1Contact: "NC",
+  di2Contact: "NC",
   heartbeatIntervalSec: 300,
   heartbeatOfflineMs: 5 * 60 * 1000 + 30 * 1000,
 };
@@ -139,12 +139,30 @@ function resolveCloneSourceCodeV1(
   return null;
 }
 
+/**
+ * 防犯DIの未指定は B接点（NC）。
+ * 明示した NO と A だけを A接点として残す。
+ */
+export function defaultDiContactTypeV1(
+  raw?: string | null
+): "NC" | "NO" {
+  const text = String(raw ?? "").trim().toUpperCase();
+  if (text === "NO" || text === "A" || text === "A接点") return "NO";
+  return "NC";
+}
+
 function blueprintForSource(
   code: CloneSourceCustomerCodeV1
 ): CustomerSiteDeviceBlueprintV1 {
-  return code === "TOYOSHIMA001"
-    ? { ...TOYOSHIMA_BLUEPRINT }
-    : { ...ITABASHI_BLUEPRINT };
+  const base =
+    code === "TOYOSHIMA001"
+      ? { ...TOYOSHIMA_BLUEPRINT }
+      : { ...ITABASHI_BLUEPRINT };
+  return {
+    ...base,
+    di1Contact: defaultDiContactTypeV1(base.di1Contact),
+    di2Contact: defaultDiContactTypeV1(base.di2Contact),
+  };
 }
 
 function slugFromDisplayName(displayName: string): string {
@@ -232,7 +250,9 @@ function buildMarkdownAppend(input: {
     `| 点灯秒数 | ${input.blueprint.defaultLightingDurationSec} |`,
     `| 点灯時間帯 | ${input.blueprint.defaultScheduleStart}〜${input.blueprint.defaultScheduleEnd} |`,
     `| DI1 | ${input.blueprint.defaultDi1Label} |`,
+    `| DI1接点 | ${input.blueprint.di1Contact ?? "NC"} |`,
     `| DI2 | ${input.blueprint.defaultDi2Label} |`,
+    `| DI2接点 | ${input.blueprint.di2Contact ?? "NC"} |`,
     `| Heartbeat | ${input.blueprint.heartbeatIntervalSec}s / 途絶 ${input.blueprint.heartbeatOfflineMs}ms |`,
   ];
   if (Object.keys(input.applied).length > 0) {

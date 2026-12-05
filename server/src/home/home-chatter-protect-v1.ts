@@ -218,6 +218,14 @@ function normalizeStore(parsed: Partial<StoreV1> | null): StoreV1 {
 const ITABASHI_NC_RESET_ID_V1 =
   "itabashi-di-nc-false-stuck-2026-12-05";
 
+/**
+ * ルール14のあと、板橋DI1/DI2に残った
+ * 段階と保護タイマーと送信時刻を一度消す。
+ * 前の印が付いていても、この印が無ければ消す。
+ */
+const ITABASHI_NC_RESET_RULE14_ID_V1 =
+  "itabashi-di-nc-false-stuck-rule14-2026-12-05";
+
 let itabashiFirmwareProbe: (() => string | null) | null = null;
 
 /** テストから、申告版だけを差し替える */
@@ -285,9 +293,12 @@ function itabashiDiKeyV1(key: string): boolean {
  * 段階3、保護タイマー、送信時刻を一度消す。
  * 豊島邸の枠は残す。印のあとは再実行しない。
  */
-function clearItabashiFalseContactStuckV1(store: StoreV1): boolean {
+function clearItabashiFalseContactStuckV1(
+  store: StoreV1,
+  resetId: string = ITABASHI_NC_RESET_ID_V1
+): boolean {
   const done = store.resets ?? [];
-  if (done.includes(ITABASHI_NC_RESET_ID_V1)) return false;
+  if (done.includes(resetId)) return false;
   const keys = new Set<string>([
     ...Object.keys(store.slots),
     ...Object.keys(store.levels),
@@ -310,7 +321,7 @@ function clearItabashiFalseContactStuckV1(store: StoreV1): boolean {
     delete store.stages[key];
     delete store.notices[key];
   }
-  store.resets = [...done, ITABASHI_NC_RESET_ID_V1];
+  store.resets = [...done, resetId];
   if (removed) {
     console.log(
       "[chatter-protect] itabashi DI1/DI2 false-stuck reset"
@@ -333,7 +344,11 @@ function readStoreFile(): StoreV1 {
 function applyStoreMigrations(store: StoreV1): boolean {
   const backfilled = backfillNotices(store);
   const cleared = clearItabashiFalseContactStuckV1(store);
-  return backfilled || cleared;
+  const clearedRule14 = clearItabashiFalseContactStuckV1(
+    store,
+    ITABASHI_NC_RESET_RULE14_ID_V1
+  );
+  return backfilled || cleared || clearedRule14;
 }
 
 function loadStore(): StoreV1 {

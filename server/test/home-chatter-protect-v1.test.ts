@@ -829,6 +829,11 @@ describe("chatter protect auto release", () => {
       assert.ok(
         saved.resets?.includes("itabashi-di-nc-false-stuck-2026-12-05")
       );
+      assert.ok(
+        saved.resets?.includes(
+          "itabashi-di-nc-false-stuck-rule14-2026-12-05"
+        )
+      );
 
       setItabashiReportedFirmwareForTestV1("1.6.18");
       const ignored = ingestChatterProtectV1({

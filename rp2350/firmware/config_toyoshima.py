@@ -106,9 +106,9 @@ DI_CONTACT = {
 DI_DEBOUNCE_MS = 100
 
 # ファームウェア版
-FIRMWARE_VERSION = "1.2.92"
+FIRMWARE_VERSION = "1.2.93"
 
 # 全現場共通 OTA（config.py 自体は遠隔上書きしない）
 OTA_SITE = "toyoshima"
-OTA_VERSION = "1.2.92"
+OTA_VERSION = "1.2.93"
 OTA_CHANNEL = "production"

@@ -1215,21 +1215,28 @@ class ChatterGuard:
 
 
 def contact_kind(raw):
-    """NC と B を B接点、それ以外を A接点にする。"""
-    text = str(raw or "NO").strip().upper()
-    if text in ("NC", "B", "B接点"):
+    """未指定と空欄は、断線検知の B接点（NC）。
+
+    明示した NO と A接点だけを A接点にする。
+    不明な文字も、暗黙の A接点にはしない。
+    """
+    if raw is None:
         return "NC"
-    return "NO"
+    text = str(raw).strip().upper()
+    if text in ("", "NC", "B", "B接点"):
+        return "NC"
+    if text in ("NO", "A", "A接点"):
+        return "NO"
+    return "NC"
 
 
-def is_triggered(raw_on, contact="NO"):
+def is_triggered(raw_on, contact="NC"):
     """基板LEDの生値を、検知中かどうかに揃える。
 
-    A接点（NO）は点灯を検知にし、
-    消灯は正常待機のまま残す。
-    B接点（NC）は消灯を検知にし、
-    点灯は正常待機のまま残す。
-    未指定の接点は A接点（NO）である。
+    B接点（NC）は点灯を正常待機にし、
+    消灯を反応と断線の検知にする。
+    A接点（NO）は消灯を正常待機にし、
+    点灯を検知にする。未指定は B接点。
     """
     led = bool(raw_on)
     if contact_kind(contact) == "NC":

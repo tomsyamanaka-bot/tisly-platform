@@ -54,6 +54,7 @@ import { seedInfraCareKnowledgeCardsV1 } from "./knowledge-infra-care-seed-v1.js
 import { seedLanFlapKnowledgeCardsV1 } from "./knowledge-lan-flap-seed-v1.js";
 import { seedChatterProtectKnowledgeCardsV1 } from "./knowledge-chatter-protect-seed-v1.js";
 import { seedCustomerHandoverKnowledgeCardsV1 } from "./knowledge-customer-handover-seed-v1.js";
+import { seedDiNcStandardKnowledgeCardsV1 } from "./knowledge-di-nc-standard-seed-v1.js";
 import { seedDeployOtaKnowledgeCardsV1 } from "./knowledge-deploy-ota-seed-v1.js";
 import { seedOpsSafetyKnowledgeCardsV1 } from "./knowledge-ops-safety-seed-v1.js";
 import { seedDoGuardKnowledgeCardsV1 } from "./knowledge-do-guard-seed-v1.js";
@@ -240,6 +241,7 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
   lanFlapCreated: number;
   chatterProtectCreated: number;
   customerHandoverCreated: number;
+  diNcStandardCreated: number;
 } {
   const plc = seedPlcKnowledgeTemplatesV1();
   const rp = seedRpKnowledgeTemplatesV1();
@@ -287,6 +289,7 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
   const lanFlap = seedLanFlapKnowledgeCardsV1();
   const chatterProtect = seedChatterProtectKnowledgeCardsV1();
   const customerHandover = seedCustomerHandoverKnowledgeCardsV1();
+  const diNcStandard = seedDiNcStandardKnowledgeCardsV1();
   const deployOta = seedDeployOtaKnowledgeCardsV1();
   const opsSafety = seedOpsSafetyKnowledgeCardsV1();
   const doGuard = seedDoGuardKnowledgeCardsV1();
@@ -350,5 +353,6 @@ export function ensureKnowledgeLibraryTemplatesV1(): {
     lanFlapCreated: lanFlap.length,
     chatterProtectCreated: chatterProtect.length,
     customerHandoverCreated: customerHandover.length,
+    diNcStandardCreated: diNcStandard.length,
   };
 }

@@ -110,8 +110,16 @@ describe("tisly home itabashi only", () => {
       path.join(root, "rp2350/firmware/security_light.py"),
       "utf8"
     );
-    assert.match(toyFw, /FIRMWARE_LOGIC_VERSION = "1\.2\.92"/);
-    assert.match(itaFw, /FIRMWARE_LOGIC_VERSION = "1\.6\.19"/);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(root, "package.json"), "utf8")
+    ) as { version: string };
+    assert.match(
+      toyFw,
+      new RegExp(
+        `FIRMWARE_LOGIC_VERSION = "${pkg.version.replace(/\./g, "\\.")}"`
+      )
+    );
+    assert.match(itaFw, /FIRMWARE_LOGIC_VERSION = "1\.6\.20"/);
   });
 
   it("serves Itabashi from the operator API without the showcase homes", async () => {

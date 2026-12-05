@@ -59,14 +59,18 @@ except ImportError:
 try:
     from lib.tisly_chatter_guard import is_triggered as _contact_triggered
 except ImportError:
-    def _contact_triggered(raw_on, contact="NO"):
+    def _contact_triggered(raw_on, contact="NC"):
         # ライブラリが無いときの同じ判定。
-        # B接点は消灯を検知、点灯は待機。
+        # 未指定は B接点。点灯は正常待機。
+        # 消灯は反応と断線。明示の NO だけ逆。
         led = bool(raw_on)
-        text = str(contact or "NO").strip().upper()
-        if text in ("NC", "B", "B接点"):
-            return not led
-        return led
+        if contact is None:
+            text = ""
+        else:
+            text = str(contact).strip().upper()
+        if text in ("NO", "A", "A接点"):
+            return led
+        return not led
 
 try:
     from tisly_ota import has_ota_update_from_body
@@ -580,7 +584,8 @@ def _itabashi_contact(di):
     検知と断線は LED の消灯。
     config.py は OTA で置換しない。
     残った A接点より、この指定を優先する。
-    表に無い端子は A接点（NO）。
+    表に無い端子の初期も B接点（NC）。
+    表へ書いた NO だけ A接点のまま残す。
     """
 
     try:
@@ -605,7 +610,7 @@ def _itabashi_contact(di):
 
             return raw
 
-    return "NO"
+    return "NC"
 
 
 

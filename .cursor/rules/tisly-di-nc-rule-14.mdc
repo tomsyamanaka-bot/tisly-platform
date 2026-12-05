@@ -1,0 +1,15 @@
+---
+description: TiSLY 14番ルール。防犯DIの初期は B接点（NC）
+alwaysApply: true
+---
+
+# TiSLY 14番ルール — DI基本B接点（NC）標準
+
+防犯と基本の DI は、断線を見逃さない B接点（NC）を初期値にする。
+断りなく「LED点灯＝検知」と書かない。
+
+- 正常待機は基板 LED が点灯（`raw_on=True`）。反応と断線は消灯（`raw_on=False`）。
+- 端子ごとに `contact_type: "NC" | "NO"` を書く。未指定の初期値は `"NC"`。
+- 押しボタン、インターホン連動、一部フロートなど、A接点しか出ない機器の端子だけ `"NO"` と明示する。書いてある `"NO"` は消さない。
+- ChatterGuard とイベント判定へ渡すのは生の LED ではなく、正規化後の `is_triggered`。
+- 豊島邸の母屋 DI1・DI2 と板橋自宅の DI1・DI2 は `NC`。`force: true` の OTA は使わない。予約は `/app` の単一物件ボタンまで `pending: false`。

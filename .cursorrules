@@ -9,6 +9,10 @@
 - 板橋の `1.6.x` は別系統。書き換えない。
 - `force: true` の OTA は使わない。
 
+# ルール14：DI基本B接点（NC）標準
+
+防犯・基本DIの初期値は B接点（NC）。正常待機は基板LED点灯（`raw_on=True`）、反応と断線は消灯（`raw_on=False`）。未指定を A接点（NO）として書かない。端子ごとに `contact_type` を明示し、初期値は `"NC"`。A接点しか出ない機器の端子だけ `"NO"` と書く。ChatterGuard へ渡すのは正規化後の `is_triggered`。詳細は `.cursor/rules/tisly-di-nc-rule-14.mdc`。
+
 # 顧客カルテ
 
 テナントの設定や UI の仕様を変更したときは、必ず `docs/clients/` 以下の該当テナントの Markdown（例: `docs/clients/toyoshima.md`）も自然言語で更新する。既存の文章は消さず、変わった箇所を書き足す。設定 JSON や現場データは上書きしない。

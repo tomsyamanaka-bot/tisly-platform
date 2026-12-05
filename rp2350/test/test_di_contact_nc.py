@@ -131,11 +131,40 @@ def test_toyoshima_nc_led_off_15s_sticks_then_led_on_clears():
     assert cleared[0]["reason"] == "stuck"
 
 
-def test_unspecified_contact_stays_no():
-    """接点の未指定は A接点。指定した NC とは混ぜない。"""
+def test_unspecified_contact_defaults_to_nc_and_led_on_does_not_stick():
+    """未指定は B接点。点灯のまま15秒を超えても張り付かない。"""
+    assert is_triggered(True) is False
+    assert is_triggered(True, None) is False
+    assert is_triggered(True, "") is False
+    assert is_triggered(False, None) is True
+    assert is_triggered(False, "") is True
+    guard = _settled_guard()
+    idle = is_triggered(True, None)
+    guard.note_level(1, 0, idle)
+    guard.note_level(1, STUCK_MS, idle)
+    guard.note_level(1, STUCK_MS + 5000, idle)
+    assert guard.relays_paused(1) is False
+    assert guard.take_events() == []
+    boot = ChatterGuard(boot_ms=0)
+    boot.note_level(1, BOOT_MASK_MS + STUCK_MS + 5000, idle)
+    assert boot.relays_paused(1) is False
+
+
+def test_explicit_no_stays_a_contact():
+    """明示の NO は A接点。消灯が待機、点灯が検知。"""
     assert is_triggered(False, "NO") is False
     assert is_triggered(True, "NO") is True
-    assert is_triggered(False, None) is False
+    assert is_triggered(False, "A") is False
+    assert is_triggered(True, "A接点") is True
+    guard = _settled_guard()
+    idle = is_triggered(False, "NO")
+    guard.note_level(3, 0, idle)
+    guard.note_level(3, STUCK_MS + 5000, idle)
+    assert guard.relays_paused(3) is False
+    active = is_triggered(True, "NO")
+    guard.note_level(3, STUCK_MS + 6000, active)
+    guard.note_level(3, STUCK_MS * 2 + 6000, active)
+    assert guard.relays_paused(3) is True
 
 
 def test_itabashi_nc_led_on_through_boot_does_not_stick():
@@ -254,14 +283,34 @@ def test_firmware_wires_contact_before_chatter():
     ]
     assert contact.find('return "NC"') < contact.find("DI_CONTACT")
     light = (ROOT / "firmware" / "security_light.py").read_text(encoding="utf-8")
-    assert 'FIRMWARE_LOGIC_VERSION = "1.6.19"' in light
+    assert 'FIRMWARE_LOGIC_VERSION = "1.6.20"' in light
+    guard_src = (ROOT / "firmware" / "lib" / "tisly_chatter_guard.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'def is_triggered(raw_on, contact="NC")' in guard_src
+    for rel in (
+        "firmware/tisly_core_main.py",
+        "firmware/templates/rp2350_standard_main.py",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert 'def is_triggered(raw_on, contact="NC")' in text
+    tail = contact[contact.rfind("return") :]
+    assert 'return "NC"' in tail
+    assert "return raw" in contact
+    toyoshima = (ROOT / "firmware" / "toyoshima_security.py").read_text(
+        encoding="utf-8"
+    )
+    assert "TOYOSHIMA_NC_CHANNELS = (1, 2)" in toyoshima
+    assert 'kind = "NC"' in toyoshima
+    assert "1.6." not in toyoshima.split("FIRMWARE_LOGIC_VERSION", 1)[-1][:24]
 
 
 if __name__ == "__main__":
     test_toyoshima_nc_idle_led_on_does_not_stick()
     test_toyoshima_nc_beam_break_fires_event_and_night_lights()
     test_toyoshima_nc_led_off_15s_sticks_then_led_on_clears()
-    test_unspecified_contact_stays_no()
+    test_unspecified_contact_defaults_to_nc_and_led_on_does_not_stick()
+    test_explicit_no_stays_a_contact()
     test_itabashi_nc_led_on_through_boot_does_not_stick()
     test_itabashi_nc_led_off_fires_event_and_night_lights()
     test_itabashi_nc_led_off_sticks_then_led_on_clears()

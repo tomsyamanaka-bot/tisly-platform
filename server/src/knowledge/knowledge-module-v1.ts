@@ -221,6 +221,10 @@ import {
   CUSTOMER_HANDOVER_MODULE_SEED_IDS,
   getCustomerHandoverModuleSeedItemsV1,
 } from "./knowledge-customer-handover-seed-v1.js";
+import {
+  DI_NC_STANDARD_MODULE_SEED_IDS,
+  getDiNcStandardModuleSeedItemsV1,
+} from "./knowledge-di-nc-standard-seed-v1.js";
 import { bindUnifiedGenresToKnowledgeItemV1 } from "./knowledge-genre-map-v1.js";
 
 export interface KnowledgeModuleItemV1 {
@@ -2282,6 +2286,49 @@ function mergeCustomerHandoverSeed(
   return { items: next, changed };
 }
 
+/**
+ * DI基本B接点の施工メモを末尾へ足す。
+ * 既存カードの本文は、この関数では消さない。
+ */
+function mergeDiNcStandardSeed(
+  items: KnowledgeModuleItemV1[]
+): { items: KnowledgeModuleItemV1[]; changed: boolean } {
+  const seedIds = new Set<string>(DI_NC_STANDARD_MODULE_SEED_IDS);
+  const seeds = getDiNcStandardModuleSeedItemsV1();
+  const next = [...items];
+  let changed = false;
+
+  for (const seed of seeds) {
+    if (!seedIds.has(seed.id)) continue;
+    const index = next.findIndex((item) => item.id === seed.id);
+    if (index < 0) {
+      next.push({ ...seed });
+      changed = true;
+      continue;
+    }
+    const existing = next[index];
+    const same =
+      existing.title === seed.title &&
+      existing.summary === seed.summary &&
+      existing.body === seed.body &&
+      existing.genre === seed.genre &&
+      tagsContainAll(existing.tags, seed.tags);
+    if (!same) {
+      next[index] = {
+        ...existing,
+        title: seed.title,
+        summary: seed.summary,
+        body: seed.body,
+        genre: seed.genre,
+        tags: mergeKeepExtraTags(existing.tags, seed.tags),
+      };
+      changed = true;
+    }
+  }
+
+  return { items: next, changed };
+}
+
 function mergeLanFlapSeed(
   items: KnowledgeModuleItemV1[]
 ): { items: KnowledgeModuleItemV1[]; changed: boolean } {
@@ -2801,7 +2848,8 @@ function readAll(): KnowledgeModuleItemV1[] {
   const mergedLanFlap = mergeLanFlapSeed(mergedInfraCare.items);
   const mergedChatter = mergeChatterProtectSeed(mergedLanFlap.items);
   const mergedHandover = mergeCustomerHandoverSeed(mergedChatter.items);
-  const mergedGenre = mergeUnifiedGenreBindings(mergedHandover.items);
+  const mergedDiNc = mergeDiNcStandardSeed(mergedHandover.items);
+  const mergedGenre = mergeUnifiedGenreBindings(mergedDiNc.items);
   if (
     mergedFab.changed ||
     mergedPh.changed ||
@@ -2857,6 +2905,7 @@ function readAll(): KnowledgeModuleItemV1[] {
     mergedLanFlap.changed ||
     mergedChatter.changed ||
     mergedHandover.changed ||
+    mergedDiNc.changed ||
     mergedGenre.changed
   ) {
     writeAll(mergedGenre.items);
