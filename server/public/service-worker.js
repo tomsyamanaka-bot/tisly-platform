@@ -517,6 +517,7 @@ function isCustomerFreshAsset(pathname) {
     pathname === "/app/security" ||
     pathname === "/app/security-v1" ||
     pathname.startsWith("/js/features/security/") ||
+    pathname === "/js/tisly-auth-realm-v1.js" ||
     pathname.startsWith("/css/features/security/") ||
     pathname.startsWith("/js/customer-") ||
     pathname === "/css/customer-v1.css" ||
@@ -618,6 +619,7 @@ function shouldBypassHttpCache(pathname) {
     pathname.startsWith("/js/features/gas-monitor/") ||
     pathname.startsWith("/js/features/home/") ||
     pathname.startsWith("/js/features/security/") ||
+    pathname === "/js/tisly-auth-realm-v1.js" ||
     pathname === "/security-v1" ||
     pathname === "/security-v1.html" ||
     pathname === "/app/security" ||

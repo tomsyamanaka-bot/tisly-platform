@@ -32,7 +32,7 @@ cat > /etc/vsftpd.conf <<EOF
 # TISLY_NVR_FTP
 listen=YES
 listen_ipv6=NO
-listen_port=21
+listen_port=55221
 anonymous_enable=NO
 local_enable=YES
 write_enable=YES
@@ -66,14 +66,14 @@ systemctl enable vsftpd
 systemctl restart vsftpd
 
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then
-  ufw allow 21/tcp
+  ufw allow 55221/tcp
   ufw allow 40000:40100/tcp
 fi
 
 INPUT_POLICY="$(iptables -S INPUT 2>/dev/null | head -n 1 || true)"
 if [[ "$INPUT_POLICY" == "-P INPUT DROP" ]]; then
-  iptables -C INPUT -p tcp --dport 21 -j ACCEPT 2>/dev/null \
-    || iptables -I INPUT -p tcp --dport 21 -j ACCEPT
+  iptables -C INPUT -p tcp --dport 55221 -j ACCEPT 2>/dev/null \
+    || iptables -I INPUT -p tcp --dport 55221 -j ACCEPT
   iptables -C INPUT -p tcp --dport 40000:40100 -j ACCEPT 2>/dev/null \
     || iptables -I INPUT -p tcp --dport 40000:40100 -j ACCEPT
 fi
@@ -85,5 +85,5 @@ bash "${SCRIPT_DIR}/add_ftp_tenant.sh" \
   "板橋自宅"
 
 echo "PASV_ADDRESS=${PASV_IP}"
-echo "FTP_PORT=21"
+echo "FTP_PORT=55221"
 echo "PASSIVE_PORTS=40000-40100"

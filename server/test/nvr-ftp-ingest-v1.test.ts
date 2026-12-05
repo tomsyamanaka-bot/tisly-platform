@@ -22,6 +22,10 @@ import {
   decideNvrFileAccessV1,
   loadNvrFtpTenantsV1,
 } from "../src/nvr/nvr-ftp-tenant-v1.js";
+import {
+  keepCustomerBearerOnStaffNvrV1,
+  nvrSnapshotTokenV1,
+} from "../public/js/tisly-auth-realm-v1.js";
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 
@@ -258,6 +262,7 @@ describe("nvr ftp ingest", () => {
     const root = path.resolve(process.cwd(), "..");
     const setup = fs.readFileSync(path.join(root, "scripts/setup-tisly-vsftpd.sh"), "utf8");
     const add = fs.readFileSync(path.join(root, "scripts/add_ftp_tenant.sh"), "utf8");
+    assert.match(setup, /listen_port=55221/);
     assert.match(setup, /pasv_min_port=40000/);
     assert.match(setup, /pasv_max_port=40100/);
     assert.match(setup, /chroot_local_user=YES/);
@@ -265,5 +270,65 @@ describe("nvr ftp ingest", () => {
     assert.match(add, /TOMS001/);
     assert.doesNotMatch(setup, /FTP_PASSWORD=/);
     assert.doesNotMatch(add, /password123/i);
+  });
+
+  it("uses a customer login on /app for snapshot reads", () => {
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    const past = Math.floor(Date.now() / 1000) - 3600;
+    const encode = (payload: Record<string, unknown>) => {
+      const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+      return `h.${body}.s`;
+    };
+    const staff = encode({ scope: "platform", role: "admin", exp: future });
+    const customer = encode({ scope: "customer", role: "owner", exp: future });
+    const expiredStaff = encode({ scope: "platform", role: "admin", exp: past });
+    assert.equal(
+      nvrSnapshotTokenV1({
+        surface: "staff",
+        staff: "",
+        customer,
+        legacyAdmin: customer,
+        legacySession: "",
+      }),
+      customer
+    );
+    assert.equal(
+      nvrSnapshotTokenV1({
+        surface: "staff",
+        staff,
+        customer,
+        legacyAdmin: customer,
+        legacySession: customer,
+      }),
+      staff
+    );
+    assert.equal(
+      nvrSnapshotTokenV1({
+        surface: "staff",
+        staff: expiredStaff,
+        customer,
+        legacyAdmin: expiredStaff,
+        legacySession: "",
+      }),
+      customer
+    );
+    assert.equal(
+      keepCustomerBearerOnStaffNvrV1({
+        surface: "staff",
+        url: "/api/nvr-ftp/v1/snapshots?siteId=SEC-JP-ITABASHI-LIVE",
+        wanted: "",
+        existingRealm: "customer",
+      }),
+      true
+    );
+    assert.equal(
+      keepCustomerBearerOnStaffNvrV1({
+        surface: "staff",
+        url: "/api/home/v1/chatter-protect/release",
+        wanted: "",
+        existingRealm: "customer",
+      }),
+      false
+    );
   });
 });

@@ -4,6 +4,7 @@ import { DEFAULT_FETCH_TIMEOUT_MS, fetchJson } from "./tisly-fetch-v1.js";
 import {
   CUSTOMER_TOKEN_KEY,
   STAFF_TOKEN_KEY,
+  keepCustomerBearerOnStaffNvrV1,
   pickRealmTokenV1,
   surfaceFromPathV1,
   tokenRealmV1,
@@ -210,9 +211,18 @@ try {
         ""
       );
       const existingRealm = tokenRealmV1(existing);
-      /* 画面と違う鍵は外す。顧客鍵を /app へ残さない。 */
+      /* 画面と違う鍵は外す。顧客鍵を /app へ残さない。
+         検知画像だけは、社内鍵が無い施主ログインを残す。 */
+      const keepNvrCustomer = keepCustomerBearerOnStaffNvrV1({
+        surface,
+        url,
+        wanted,
+        existingRealm,
+      });
       if (surface === "staff" || surface === "customer") {
-        if (wanted && existingRealm !== surface) {
+        if (keepNvrCustomer) {
+          /* 施主の鍵のまま検知画像APIへ渡す */
+        } else if (wanted && existingRealm !== surface) {
           headers.set("Authorization", `Bearer ${wanted}`);
         } else if (!wanted && existing && existingRealm !== surface) {
           headers.delete("Authorization");

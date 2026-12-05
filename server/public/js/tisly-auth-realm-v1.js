@@ -93,3 +93,49 @@ export function pickRealmTokenV1(input) {
   if (tokenRealmV1(legacySession) === "staff") return legacySession;
   return "";
 }
+
+function tokenStillValidV1(token) {
+  const value = String(token || "").trim();
+  if (!value) return "";
+  const payload = decodeTokenPayloadV1(value);
+  if (!payload || payload.exp == null || payload.exp === "") return value;
+  const expMs = Number(payload.exp) * 1000;
+  if (!Number.isFinite(expMs)) return value;
+  if (expMs <= Date.now() + 5000) return "";
+  return value;
+}
+
+/**
+ * 検知画像を読む鍵。
+ * 社内の鍵があればそれを使う。
+ * /app に施主ログインしか無いときは、自邸分を読む施主の鍵を残す。
+ */
+export function nvrSnapshotTokenV1(input) {
+  const surface = input?.surface === "customer" ? "customer" : "staff";
+  const cleaned = {
+    staff: tokenStillValidV1(input?.staff),
+    customer: tokenStillValidV1(input?.customer),
+    legacyAdmin: tokenStillValidV1(input?.legacyAdmin),
+    legacySession: tokenStillValidV1(input?.legacySession),
+  };
+  if (surface === "customer") {
+    return pickRealmTokenV1({ surface: "customer", ...cleaned });
+  }
+  const staff = pickRealmTokenV1({ surface: "staff", ...cleaned });
+  if (staff) return staff;
+  return pickRealmTokenV1({ surface: "customer", ...cleaned });
+}
+
+/** 社内画面で社内鍵が無いとき、検知画像APIの施主鍵は外さない */
+export function keepCustomerBearerOnStaffNvrV1(input) {
+  const surface = input?.surface === "staff" ? "staff" : "";
+  const url = String(input?.url || "");
+  const wanted = String(input?.wanted || "");
+  const existingRealm = String(input?.existingRealm || "");
+  return (
+    surface === "staff" &&
+    url.includes("/api/nvr-ftp/v1/") &&
+    !wanted &&
+    existingRealm === "customer"
+  );
+}

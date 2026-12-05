@@ -3,6 +3,14 @@
  * 画像はログイン済みの端末だけ読む。
  */
 
+import {
+  CUSTOMER_TOKEN_KEY,
+  LEGACY_ADMIN_TOKEN_KEY,
+  LEGACY_SESSION_TOKEN_KEY,
+  STAFF_TOKEN_KEY,
+  nvrSnapshotTokenV1,
+} from "../../tisly-auth-realm-v1.js";
+
 const SNAP_API = "/api/nvr-ftp/v1/snapshots";
 
 let booted = false;
@@ -17,22 +25,28 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function readBearer() {
-  const pairs = [
-    [localStorage, "tisly_admin_token"],
-    [sessionStorage, "tisly_token"],
-    [localStorage, "tisly_token"],
-    [sessionStorage, "tisly_admin_token"],
-  ];
-  for (const [store, key] of pairs) {
-    try {
-      const value = store.getItem(key);
-      if (value && String(value).trim()) return String(value).trim();
-    } catch {
-      /* 保存領域が使えない */
-    }
+function readStored(store, key) {
+  try {
+    return store?.getItem(key) || "";
+  } catch {
+    return "";
   }
-  return "";
+}
+
+function readBearer() {
+  const path = typeof location !== "undefined" ? location.pathname || "" : "";
+  const surface = path.startsWith("/customer") ? "customer" : "staff";
+  return nvrSnapshotTokenV1({
+    surface,
+    staff: readStored(localStorage, STAFF_TOKEN_KEY),
+    customer:
+      readStored(localStorage, CUSTOMER_TOKEN_KEY) ||
+      readStored(sessionStorage, CUSTOMER_TOKEN_KEY),
+    legacyAdmin: readStored(localStorage, LEGACY_ADMIN_TOKEN_KEY),
+    legacySession:
+      readStored(sessionStorage, LEGACY_SESSION_TOKEN_KEY) ||
+      readStored(localStorage, LEGACY_SESSION_TOKEN_KEY),
+  });
 }
 
 function readCustomerCode() {
