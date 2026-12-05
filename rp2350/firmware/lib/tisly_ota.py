@@ -1064,8 +1064,8 @@ def _run_update(http_get, config, kick_wdt, force, reported_version):
         meta.get("update_required")
     ):
         has_update = True
-    if running and remote_ver and running != remote_ver:
-        has_update = True
+    # 版の文字列が違うだけでは取りに行かない。
+    # 予約か force のフラグがあるときだけ更新する。
     if not has_update:
         return False
     if remote_ver and current and remote_ver == current and not meta.get("force"):

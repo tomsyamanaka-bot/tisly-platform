@@ -83,6 +83,8 @@ export interface TislyOtaVersionPayloadV1 {
   homeSiteId: string;
   securitySiteId: string;
   version: string;
+  /** リポジトリ上の配信版。予約前は実機へ見せない。 */
+  bundleVersion: string;
   checksum: string;
   checksums: Record<string, string>;
   files: string[];
@@ -915,6 +917,15 @@ export function getTislyOtaVersionV1(input: {
   const hasUpdate =
     Boolean(site.force) ||
     (pendingForOffer && !atOrAboveTarget);
+  const explicitReported = String(input.reportedVersion ?? "").trim();
+  /* 予約が無い実機へ新しい版の文字列を見せると、
+     実機が版の差だけで自分から取りに行く。
+     ボタンを押すまで、照会してきた版を返す。 */
+  const bundleVersion = version;
+  const advertised =
+    !hasUpdate && explicitReported && explicitReported !== version
+      ? explicitReported
+      : version;
   const updateUrl = `/api/firmware/${input.siteKey}/version?channel=${channel}`;
   const scriptBaseUrl = `/api/firmware/${input.siteKey}/script?channel=${channel}`;
   const streamEngine = String(input.otaEngine || "").trim() === "stream";
@@ -949,7 +960,8 @@ export function getTislyOtaVersionV1(input: {
     displayName: profile.displayName,
     homeSiteId: profile.homeSiteId,
     securitySiteId: profile.securitySiteId,
-    version,
+    version: advertised,
+    bundleVersion,
     checksum: combinedChecksum(offerChecksums),
     checksums: offerChecksums,
     files: offerFiles,

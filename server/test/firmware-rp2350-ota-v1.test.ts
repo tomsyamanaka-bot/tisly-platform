@@ -501,8 +501,9 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(stream.body.update_required, false);
     assert.ok(stream.body.files.includes("toyoshima_security.py"));
     assert.ok(stream.body.files.includes("main.py"));
+    assert.equal(String(prod.body.version), "1.2.17");
     assert.equal(
-      String(prod.body.version),
+      String(prod.body.bundleVersion),
       logicVersion("toyoshima_security.py")
     );
     assert.match(String(prod.body.updateUrl), /\/api\/firmware\/toyoshima\/version/);
@@ -515,13 +516,15 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(same.body.update_required, false);
     assert.equal(same.body.force, false);
     assert.equal(same.body.version, offered);
+    assert.equal(same.body.bundleVersion, offered);
     const currentSite = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.29"
     );
     assert.equal(currentSite.body.pending, false);
     assert.equal(currentSite.body.update_required, false);
+    assert.equal(currentSite.body.version, "1.2.29");
     assert.equal(
-      currentSite.body.version,
+      currentSite.body.bundleVersion,
       logicVersion("toyoshima_security.py")
     );
     const script = await request(app).get(
@@ -533,15 +536,20 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(drifted.body.pending, false);
     assert.equal(drifted.body.update_required, false);
+    assert.equal(drifted.body.version, "1.2.20");
     assert.equal(
-      drifted.body.version,
+      drifted.body.bundleVersion,
       logicVersion("toyoshima_security.py")
     );
     const itabashi = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.6"
     );
     assert.equal(itabashi.body.siteId, "itabashi");
-    assert.equal(itabashi.body.version, "1.6.17");
+    assert.equal(itabashi.body.version, "1.6.6");
+    assert.equal(
+      itabashi.body.bundleVersion,
+      logicVersion("security_light.py")
+    );
     assert.equal(itabashi.body.pending, false);
     assert.equal(itabashi.body.update_required, false);
     assert.equal(itabashi.body.files.includes("mmwave_gpio44.py"), true);
@@ -587,7 +595,7 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(itabashiOneBehind.body.pending, false);
     assert.equal(itabashiOneBehind.body.update_required, false);
-    assert.equal(same.body.version, prod.body.version);
+    assert.equal(same.body.bundleVersion, prod.body.bundleVersion);
   });
 
   it("GET toyoshima version advertises the synced release and stages it", async () => {
@@ -624,7 +632,8 @@ describe("firmware-rp2350-ota-v1", () => {
     );
     assert.equal(floor.body.pending, false);
     assert.equal(floor.body.update_required, false);
-    assert.equal(floor.body.version, live);
+    assert.equal(floor.body.version, "1.2.42");
+    assert.equal(floor.body.bundleVersion, live);
     assert.equal(floor.body.force, false);
     const behind = await request(app).get(
       "/api/firmware/ryugasaki/version?firmware_version=1.2.41"
@@ -649,8 +658,9 @@ describe("firmware-rp2350-ota-v1", () => {
     const toyoshima = await request(app).get(
       "/api/firmware/toyoshima/version?firmware_version=1.2.34"
     );
+    assert.equal(toyoshima.body.version, "1.2.34");
     assert.equal(
-      toyoshima.body.version,
+      toyoshima.body.bundleVersion,
       logicVersion("toyoshima_security.py")
     );
     assert.equal(toyoshima.body.pending, false);
@@ -666,7 +676,8 @@ describe("firmware-rp2350-ota-v1", () => {
       `/api/firmware/toyoshima/version?firmware_version=${previous}&ota_engine=stream`
     );
     assert.equal(res.status, 200);
-    assert.equal(res.body.version, live);
+    assert.equal(res.body.version, previous);
+    assert.equal(res.body.bundleVersion, live);
     assert.equal(res.body.pending, false);
     assert.equal(res.body.update_required, false);
     assert.equal(res.body.has_ota_update, false);
@@ -704,8 +715,9 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(behind.body.pending, false);
     assert.equal(behind.body.update_required, false);
     assert.equal(behind.body.force, false);
+    assert.equal(behind.body.version, "1.2.1");
     assert.equal(
-      behind.body.version,
+      behind.body.bundleVersion,
       logicVersion("keeprising_security.py")
     );
   });
