@@ -41,6 +41,7 @@ export interface SecurityHistoryCardV1 {
   icon: string;
   source: SecurityHistorySourceV1;
   siteId: string;
+  imagePath?: string;
 }
 
 function clampLimitV1(raw: unknown): number {
@@ -156,18 +157,22 @@ function cardFromAlarmLogV1(
           `${log.deviceLabel || ""} ${log.kindLabel || ""}`
         )
       : rawLabel;
+  const imagePath = String(log.imagePath || "");
   return {
     id: String(log.id || `ALM-${log.at}`),
     at: log.at,
     atLabel: formatSecurityHistoryAtLabelV1(log.at),
     sensorLabel,
-    resultLabel: resultLabelForAtV1(
-      log.at,
-      `${log.kindLabel || ""} ${log.deviceLabel || ""}`
-    ),
-    icon: "🚨",
+    resultLabel: imagePath
+      ? "検知スクショを保存しました"
+      : resultLabelForAtV1(
+          log.at,
+          `${log.kindLabel || ""} ${log.deviceLabel || ""}`
+        ),
+    icon: imagePath ? "📷" : "🚨",
     source: "live",
     siteId: log.siteId,
+    ...(imagePath ? { imagePath } : {}),
   };
 }
 
@@ -199,6 +204,20 @@ function cardFromSystemLogV1(
   },
   securitySiteId: string
 ): SecurityHistoryCardV1 {
+  if (String(row.detail?.kind || "") === "nvr_ftp") {
+    const imagePath = String(row.detail?.imagePath || "");
+    return {
+      id: `SYS-${row.id}`,
+      at: row.createdAt,
+      atLabel: formatSecurityHistoryAtLabelV1(row.createdAt),
+      sensorLabel: "H.VIEW 検知画像",
+      resultLabel: "検知スクショを保存しました",
+      icon: "📷",
+      source: "live",
+      siteId: securitySiteId,
+      ...(imagePath ? { imagePath } : {}),
+    };
+  }
   if (String(row.detail?.kind || "") === "chatter_protect") {
     return {
       id: `SYS-${row.id}`,

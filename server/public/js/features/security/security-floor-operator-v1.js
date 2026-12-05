@@ -60,6 +60,7 @@ import {
   bindSecurityHistoryModalV1,
   setSecurityHistorySiteIdV1,
 } from "./security-history-modal-v1.js";
+import { bootNvrSnapshotUiV1 } from "./nvr-snapshot-card-v1.js";
 import {
   bindTenantSettingSummaryRefresh,
   paintTenantSettingSummary,
@@ -1180,6 +1181,7 @@ function bind() {
 }
 
 async function boot() {
+  bootNvrSnapshotUiV1();
   bind();
   tickClock();
   setInterval(tickClock, 1000);

@@ -42,6 +42,8 @@ export interface SecurityAlarmLogV1 {
   cameraId: string | null;
   status: SecurityAlarmStatusV1;
   handler: string;
+  /** 検知スクショのアプリ内パス */
+  imagePath?: string;
 }
 
 export interface SecurityCameraViewV1 {
@@ -592,6 +594,39 @@ export function recordMmwaveSecurityAlarmV1(input: {
       cameraId: sensor.linkedCameraId || null,
       status: "open",
       handler: "",
+    };
+    alarmLogs.unshift(log);
+    if (alarmLogs.length > 80) alarmLogs.length = 80;
+    return log;
+  } catch {
+    return null;
+  }
+}
+
+/** H.VIEW の検知画像を警報ログへ足す */
+export function recordNvrFtpSecurityAlarmV1(input: {
+  securitySiteId: string;
+  message: string;
+  imagePath: string;
+  at?: string;
+}): SecurityAlarmLogV1 | null {
+  try {
+    const site = findSecuritySiteV1(input.securitySiteId);
+    const at = input.at || nowIso();
+    const log: SecurityAlarmLogV1 = {
+      id: `ALM-NVR-${Date.now()}-${logSeq++}`,
+      siteId: site.id,
+      at,
+      floorId: "outdoor",
+      location: "カメラ",
+      kind: "camera",
+      kindLabel: input.message,
+      deviceLabel: "H.VIEW 検知画像",
+      sensorId: "nvr-ftp",
+      cameraId: null,
+      status: "open",
+      handler: "",
+      imagePath: input.imagePath,
     };
     alarmLogs.unshift(log);
     if (alarmLogs.length > 80) alarmLogs.length = 80;

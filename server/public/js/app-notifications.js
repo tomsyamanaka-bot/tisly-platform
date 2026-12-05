@@ -1,4 +1,5 @@
 import { renderPwaTopbar } from "./tisly-pwa-shell.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
 
 const TOKEN_KEY = "tisly_token";
 let searchDebounce;
@@ -15,6 +16,14 @@ async function pwaFetch(path, opts = {}) {
   return res.json();
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function renderNotifications(rows) {
   const list = document.getElementById("notif-list");
   if (!list) return;
@@ -27,7 +36,18 @@ function renderNotifications(rows) {
       const unread = !n.read_at;
       const statusCls = n.status === "sent" ? "status-ok" : "status-ng";
       const readLabel = n.read_at ? "既読" : "未読";
+      let imagePath = "";
+      try {
+        const payload = JSON.parse(n.payload_json || "{}");
+        imagePath = payload.imagePath ? String(payload.imagePath) : "";
+      } catch {
+        imagePath = "";
+      }
+      const shot = imagePath
+        ? `<button type="button" class="nvr-snap-thumb" data-nvr-file="${escapeHtml(imagePath)}" data-nvr-title="${escapeHtml(n.title || "検知スクショ")}"><img alt="検知スクショ" data-nvr-pending="1" /></button>`
+        : "";
       return `<article class="notif-item${unread ? " unread" : ""}">
+        ${shot}
         <div class="notif-item-head">
           <span class="notif-time">${n.created_at}</span>
           <span class="notif-badge ${statusCls}">${readLabel}</span>
@@ -71,6 +91,7 @@ async function loadNotifications() {
   try {
     const data = await pwaFetch(query);
     renderNotifications(data.notifications ?? []);
+    bootNvrSnapshotUiV1();
   } catch (e) {
     if (errEl) errEl.textContent = e.message || String(e);
     const list = document.getElementById("notif-list");
@@ -116,6 +137,7 @@ document.getElementById("btn-read-all")?.addEventListener("click", async () => {
 });
 
 renderPwaTopbar("notifications", "通知センター");
+bootNvrSnapshotUiV1();
 void ensureHubRole().then((ok) => {
   if (ok) loadNotifications();
 });

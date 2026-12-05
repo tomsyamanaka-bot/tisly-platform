@@ -1,4 +1,5 @@
 import { apiGet, apiPost, getAdminToken, setAdminToken } from "./api.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
 import {
   customerCodeFromPath,
   setCustomerToken,
@@ -219,6 +220,7 @@ function renderEventsSection(events, alarms, meta = {}) {
   const err = meta.error ? `<p class="hint portal-events-error">${meta.error}</p>` : "";
   return `
     <h2>通知履歴 <span class="portal-data-source" data-source="api">API</span></h2>
+    <div id="nvr-snapshot-portal"></div>
     ${err}
     <h3>最新イベント</h3>
     <ul class="simple-list" id="portal-events-list">${(events.events ?? [])
@@ -281,6 +283,7 @@ async function showSection(hash) {
       meta = { source: "api", error: `API取得失敗: ${e}` };
     }
     content.innerHTML = renderEventsSection(events, alarms, meta);
+    bootNvrSnapshotUiV1();
   } else if (hash === "billing") {
     content.innerHTML = renderBillingSection(portalData);
   }

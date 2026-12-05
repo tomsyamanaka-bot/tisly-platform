@@ -71,6 +71,7 @@ import {
   bindSecurityHistoryModalV1,
   setSecurityHistorySiteIdV1,
 } from "./security-history-modal-v1.js";
+import { bootNvrSnapshotUiV1 } from "./nvr-snapshot-card-v1.js";
 
 const HOME_API = "/api/home/v1";
 const SECURITY_ASSET_COMMIT_KEY = "tisly-security-customer-commit";
@@ -1206,6 +1207,7 @@ async function initTenantSecurity() {
 }
 
 async function boot() {
+  bootNvrSnapshotUiV1();
   dropCustomerSiteSelect();
   setTenantResolving(true);
   await forceRefreshOnDeployedCommit();

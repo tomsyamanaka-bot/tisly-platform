@@ -3,6 +3,7 @@ import {
   renderPropertyList,
   renderNotifications,
 } from "./customer-shared-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
 import { goCustomerBack, initCustomerPage, navigateCustomer } from "./customer-nav-v1.js";
 import { requireCustomerSession } from "./customer-tenant-session-v1.js";
 
@@ -33,6 +34,7 @@ async function load() {
   `;
 
   bindCustomerNavLinks();
+  bootNvrSnapshotUiV1();
   document.querySelectorAll(".cv-property-card-main, .cv-action-btn").forEach((el) => {
     el.addEventListener("click", (e) => {
       const href = el.getAttribute("href");

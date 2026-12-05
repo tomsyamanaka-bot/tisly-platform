@@ -124,10 +124,16 @@ export function renderNotifications(notifications) {
           .slice(0, 8)
           .map((n) => {
             const sev = n.severity === "danger" ? "cv-notif-danger" : n.severity === "warning" ? "cv-notif-warn" : "cv-notif-info";
+            const shot = n.imagePath
+              ? `<button type="button" class="nvr-snap-thumb" data-nvr-file="${escapeHtml(
+                  n.imagePath
+                )}" data-nvr-title="${escapeHtml(n.title)}"><img alt="検知スクショ" data-nvr-pending="1" /></button>`
+              : "";
             const inner = `<span class="cv-notif-title">${escapeHtml(n.title)}</span><span class="cv-notif-body">${escapeHtml(n.body)}</span>`;
-            return n.href
-              ? `<li class="cv-notif-item ${sev}"><a href="${escapeHtml(n.href)}" data-customer-nav>${inner}</a></li>`
-              : `<li class="cv-notif-item ${sev}">${inner}</li>`;
+            const body = n.href
+              ? `<a href="${escapeHtml(n.href)}" data-customer-nav>${inner}</a>${shot}`
+              : `${inner}${shot}`;
+            return `<li class="cv-notif-item ${sev}">${body}</li>`;
           })
           .join("")}
       </ul>

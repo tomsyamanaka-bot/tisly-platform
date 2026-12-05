@@ -27,6 +27,7 @@ import { bootstrapQnapInfraHealthOnStartupV1 } from "./infrastructure/qnap-infra
 
 import { bootstrapHomeBathRuntimeV1 } from "./home/home-bath-worker-v1.js";
 import { armTislyOtaForNewReleaseV1 } from "./firmware/tisly-rp2350-ota-v1.js";
+import { startNvrFtpIngestV1 } from "./nvr/nvr-ftp-watch-v1.js";
 
 // 再起動中の 502 窓を縮めるため、
 // listen を最優先し、重い Worker は後段で起動する。
@@ -74,6 +75,7 @@ function startBackgroundServices(): void {
     );
   });
 
+  startNvrFtpIngestV1();
   startRecoveryEngine();
   getNotificationService().start();
   startMqttSubscriber();

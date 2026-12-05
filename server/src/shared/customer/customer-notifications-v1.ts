@@ -31,6 +31,8 @@ export interface CustomerNotificationV1 {
   projectRef?: string | null;
   createdAt: string;
   readAt?: string | null;
+  /** 検知スクショ。トークンは含めない */
+  imagePath?: string;
   /** Push ペイロード用 */
   pushPayload: {
     type: CustomerNotificationKindV1;
@@ -38,6 +40,7 @@ export interface CustomerNotificationV1 {
     propertyId?: string | null;
     projectRef?: string | null;
     href?: string;
+    imagePath?: string;
   };
 }
 
@@ -64,6 +67,10 @@ function rowToNotification(row: Record<string, unknown>): CustomerNotificationV1
     projectRef: row.project_ref != null ? String(row.project_ref) : null,
     createdAt: String(row.created_at),
     readAt: row.read_at != null ? String(row.read_at) : null,
+    imagePath:
+      typeof pushPayload.imagePath === "string"
+        ? pushPayload.imagePath
+        : undefined,
     pushPayload,
   };
 }
@@ -77,6 +84,7 @@ export function insertCustomerNotificationV1(input: {
   href?: string;
   propertyId?: string | null;
   projectRef?: string | null;
+  imagePath?: string;
   dedupeKey?: string;
 }): CustomerNotificationV1 {
   const db = getDatabase();
@@ -104,6 +112,7 @@ export function insertCustomerNotificationV1(input: {
     propertyId: input.propertyId ?? null,
     projectRef: input.projectRef ?? null,
     href: input.href,
+    imagePath: input.imagePath,
   };
   db.prepare(
     `INSERT INTO customer_portal_notifications

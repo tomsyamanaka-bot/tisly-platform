@@ -422,9 +422,13 @@ export async function sendWebPush(
       body: payload.body,
       eventType: payload.eventType,
       deviceId: payload.deviceId,
-      url: payload.url ?? "/app/notifications",
+      url:
+        payload.eventType === "home_security_nvr_ftp" && row.staff
+          ? "/app/security"
+          : payload.url ?? "/app/notifications",
       icon: payload.icon,
       badge: payload.badge,
+      image: payload.image,
       audience: payload.audience,
       data: payload.data,
     });

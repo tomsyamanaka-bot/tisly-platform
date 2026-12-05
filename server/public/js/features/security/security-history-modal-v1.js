@@ -97,17 +97,27 @@ function normalizeHistoryItemV1(row) {
       row?.resultLabel || "防犯ライト点灯・通知送信済み"
     ),
     icon: String(row?.icon || "🚨"),
+    imagePath: String(row?.imagePath || ""),
   };
 }
 
 function historyCardHtmlV1(item) {
   const row = normalizeHistoryItemV1(item);
+  const shot = row.imagePath
+    ? `<button type="button" class="nvr-snap-thumb" data-nvr-file="${escapeHtml(
+        row.imagePath
+      )}" data-nvr-title="${escapeHtml(row.sensorLabel)}">
+        <img alt="検知スクショ" data-nvr-pending="1" />
+        <span class="nvr-snap-meta">${escapeHtml(row.atLabel)}</span>
+      </button>`
+    : "";
   return `<article class="sf-hist-card">
     <span class="sf-hist-ico" aria-hidden="true">${escapeHtml(row.icon)}</span>
     <div class="sf-hist-body">
       <time class="sf-hist-at">${escapeHtml(row.atLabel)}</time>
       <p class="sf-hist-sensor">${escapeHtml(row.sensorLabel)}</p>
       <p class="sf-hist-result">${escapeHtml(row.resultLabel)}</p>
+      ${shot}
     </div>
   </article>`;
 }

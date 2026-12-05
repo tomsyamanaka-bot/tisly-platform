@@ -35,6 +35,7 @@ import {
   applyToyoshimaHardwareStatus,
   useToyoshimaStatus,
 } from "./features/security/use-toyoshima-status-v1.js";
+import { bootNvrSnapshotUiV1 } from "./features/security/nvr-snapshot-card-v1.js";
 import {
   fetchItabashiStatus,
   applyItabashiHardwareStatus,
@@ -201,6 +202,7 @@ function renderHome(data) {
   `;
 
   bindCustomerNavLinks();
+  bootNvrSnapshotUiV1();
   bindCustomerPushSubscribe();
   bindGuardViewerLaunchersV1();
   document.querySelectorAll(".cv-big-card").forEach((el) => {

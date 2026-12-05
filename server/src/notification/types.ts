@@ -25,6 +25,8 @@ export interface NotificationPayload {
   url?: string;
   icon?: string;
   badge?: string;
+  /** ロック画面用の絶対 URL */
+  image?: string;
   data?: Record<string, unknown>;
   /** toms=社内のみ / customer=施主のみ / 省略は全員 */
   audience?: "toms" | "customer" | "all";

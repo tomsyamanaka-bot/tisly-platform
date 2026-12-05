@@ -114,6 +114,7 @@ import { logsRouter } from "./api/routes/logs.js";
 import { attendanceRouter } from "./api/routes/attendance.js";
 import { rp2350RelayV1Router } from "./api/routes/rp2350-relay-v1.js";
 import { securityFloorRouter } from "./api/routes/security-floor.js";
+import { nvrFtpRouter } from "./api/routes/nvr-ftp-v1.js";
 import { floorplanBuilderRouter } from "./api/routes/floorplan-builder.js";
 import { deviceBindingV1Router } from "./api/routes/device-binding-v1.js";
 import { priceCostMasterV1Router } from "./api/routes/price-cost-master-v1.js";
@@ -226,6 +227,8 @@ export function createApp(): express.Application {
   app.use("/api/devices/rp2350", rp2350RelayV1Router);
   // ホームセキュリティ フロア俯瞰（追記）
   app.use("/api/security-floor/v1", securityFloorRouter);
+  /* H.VIEW の検知スクショ（既存ルートは維持） */
+  app.use("/api/nvr-ftp/v1", nvrFtpRouter);
   // 3D Floorplan Builder（追記）
   app.use("/api/floorplan-builder/v1", floorplanBuilderRouter);
   // RP2350 QR物件登録（追記）

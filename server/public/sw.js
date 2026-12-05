@@ -91,7 +91,8 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/icons/icon-192.png?v=2003",
       badge: "/icons/icon-192.png?v=2003",
-      data: { url: data.url },
+      image: data.image || undefined,
+      data: { url: data.url, image: data.image || "" },
     })
   );
 });

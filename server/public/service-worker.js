@@ -18,7 +18,9 @@
 // OTA は選択中の1物件だけ。一括スイッチは外した。v2623。
 // 社内の Shelly カードは全物件で1枚開く。v2622。
 // 社内の Shelly 再起動判定は v2621。
-const SW_VERSION = "tisly-pwa-v2639-chatter-stage";
+// チャタリング段階の画面は v2639。
+const SW_VERSION = "tisly-pwa-v2640-nvr-ftp";
+/* tisly-pwa-v2639-chatter-stage */
 /* tisly-pwa-v2637-line-quote-labor */
 /* tisly-pwa-v2636-survey-abbr */
 /* tisly-pwa-v2633-home-itabashi */
@@ -367,6 +369,8 @@ const SHELL_URLS = [
   "/js/features/security/astro-schedule-ui-v1.js",
   "/js/features/security/site-signal-board-v1.js",
   "/js/features/security/security-floor-push-v1.js",
+  "/js/features/security/nvr-snapshot-card-v1.js",
+  "/css/features/security/nvr-snapshot-card-v1.css",
   "/js/features/security/security-floor-manual-light-v1.js",
   "/js/features/security/security-floor-intercom-v1.js",
   "/js/features/security/security-floor-operator-v1.js",
@@ -880,8 +884,14 @@ self.addEventListener("push", (event) => {
         body: data.body,
         icon,
         badge,
-        requireInteraction: severity === "critical",
-        data: { url: data.url, severity },
+        image: data.image || undefined,
+        requireInteraction:
+          severity === "critical" || severity === "alarm",
+        data: {
+          url: data.url,
+          severity,
+          image: data.image || "",
+        },
       })
     )
   );

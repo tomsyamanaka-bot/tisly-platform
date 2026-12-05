@@ -70,7 +70,11 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: `/icons/icon-192.png${ICON_V}`,
       badge: `/icons/icon-192.png${ICON_V}`,
-      data: { url: data.url ?? "/remote-test" },
+      image: data.image || undefined,
+      data: {
+        url: data.url ?? "/remote-test",
+        image: data.image || "",
+      },
     })
   );
 });
