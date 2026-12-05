@@ -4,17 +4,22 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  CHATTER_BOOT_MASK_MS_V1,
   CHATTER_CUSTOMER_BADGE_V1,
+  CHATTER_ESCALATION_TITLE_V1,
   CHATTER_RECOVER_MS_V1,
   CHATTER_RELEASE_BLOCK_V1,
   CHATTER_STAFF_BADGE_V1,
   CHATTER_STAFF_LOG_V1,
   CHATTER_STAFF_TITLE_V1,
+  CHATTER_STAGE_HOLD_MS_V1,
+  CHATTER_STAGE_RESET_MS_V1,
   chatterProtectBlocksCustomerPushV1,
   chatterProtectViewV1,
   chatterReleaseBlockedReasonV1,
   chatterStaffBodyV1,
   ingestChatterProtectV1,
+  markChatterBootMaskV1,
   observeChatterProtectSampleV1,
   reconcileChatterProtectV1,
   releaseChatterProtectForSiteV1,
@@ -148,7 +153,7 @@ describe("chatter protect staff routing", () => {
 describe("chatter protect auto release", () => {
   const normal = { 1: false, 2: false };
 
-  it("clears after 15 quiet minutes on status reconcile", () => {
+  it("clears after the first-stage hold on status reconcile", () => {
     resetChatterProtectForTestV1();
     resetDeviceHealthForTestV1();
     ingestChatterProtectV1({
@@ -187,7 +192,7 @@ describe("chatter protect auto release", () => {
     );
   });
 
-  it("keeps protection while that input is still detecting", () => {
+  it("clears when the hold ends even if the input stays on", () => {
     resetChatterProtectForTestV1();
     resetDeviceHealthForTestV1();
     ingestChatterProtectV1({
@@ -196,17 +201,18 @@ describe("chatter protect auto release", () => {
       phase: "enter",
       nowMs: T0,
     });
-    reconcileChatterProtectV1({
+    ingestChatterProtectV1({
       siteId: SITE,
-      nowMs: T0 + CHATTER_RECOVER_MS_V1 + 1000,
+      di: 2,
+      phase: "enter",
+      nowMs: T0 + CHATTER_RECOVER_MS_V1 - 1000,
+    });
+    const due = reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_RECOVER_MS_V1,
       levels: { 2: true },
     });
-    assert.equal(chatterProtectViewV1(SITE).active, true);
-    reconcileChatterProtectV1({
-      siteId: SITE,
-      nowMs: T0 + CHATTER_RECOVER_MS_V1 + 1000 + CHATTER_RECOVER_MS_V1,
-      levels: { 2: false },
-    });
+    assert.deepEqual(due.cleared, [2]);
     assert.equal(chatterProtectViewV1(SITE).active, false);
   });
 
@@ -237,7 +243,7 @@ describe("chatter protect auto release", () => {
     const reboot = observeChatterProtectSampleV1({
       siteId: "TOYOSHIMA001",
       nowMs: T0 + 2000,
-      uptimeSec: 12,
+      uptimeSec: 20,
       resetReason: "PWRON",
       levels: { 1: false },
     });
@@ -288,7 +294,7 @@ describe("chatter protect auto release", () => {
     const reboot = observeChatterProtectSampleV1({
       siteId: SITE,
       nowMs: T0 + 2000,
-      uptimeSec: 8,
+      uptimeSec: 30,
       resetReason: "PWRON",
       levels: { 1: true },
     });
@@ -382,5 +388,140 @@ describe("chatter protect auto release", () => {
       }),
       null
     );
+  });
+
+  it("ignores chatter inside the 15 second boot mask", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    observeChatterProtectSampleV1({
+      siteId: SITE,
+      nowMs: T0,
+      uptimeSec: 5,
+      resetReason: "PWRON",
+      levels: { 1: false },
+    });
+    const masked = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + 1000,
+    });
+    assert.equal(masked.staffPush, null);
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+    markChatterBootMaskV1("HOME-JP-ITABASHI-LIVE", T0);
+    const shelly = ingestChatterProtectV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + CHATTER_BOOT_MASK_MS_V1 - 1,
+    });
+    assert.equal(shelly.staffPush, null);
+    const open = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + 20_000,
+    });
+    assert.ok(open.staffPush);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+  });
+
+  it("backs off 5 then 15 then 60 minutes and resets after 30 quiet", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    const first = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0,
+    });
+    assert.equal(first.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3・5分/);
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_STAGE_HOLD_MS_V1[1],
+      levels: { 1: false },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+
+    const second = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + CHATTER_STAGE_HOLD_MS_V1[1] + 1000,
+    });
+    assert.equal(second.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階2\/3・15分/);
+    const secondSince = T0 + CHATTER_STAGE_HOLD_MS_V1[1] + 1000;
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: secondSince + CHATTER_STAGE_HOLD_MS_V1[2] - 1,
+      levels: { 1: false },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: secondSince + CHATTER_STAGE_HOLD_MS_V1[2],
+      levels: { 1: false },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+
+    const thirdSince = secondSince + CHATTER_STAGE_HOLD_MS_V1[2] + 1000;
+    const third = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: thirdSince,
+    });
+    assert.equal(third.staffPush?.title, CHATTER_ESCALATION_TITLE_V1);
+    assert.match(String(third.staffPush?.body), /連続チャタリング（要点検）/);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階3\/3・60分/);
+    const repeat = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: thirdSince + 1000,
+    });
+    assert.equal(repeat.staffPush, null);
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: thirdSince + CHATTER_STAGE_HOLD_MS_V1[3],
+      levels: { 1: true },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+
+    const resetAt = thirdSince + CHATTER_STAGE_HOLD_MS_V1[3] + CHATTER_STAGE_RESET_MS_V1;
+    const again = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: resetAt,
+    });
+    assert.equal(again.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3・5分/);
+  });
+
+  it("manual release resets the stage count", () => {
+    resetChatterProtectForTestV1();
+    ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0,
+    });
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_STAGE_HOLD_MS_V1[1],
+      levels: { 1: false },
+    });
+    releaseChatterProtectForSiteV1(SITE);
+    const next = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + CHATTER_STAGE_HOLD_MS_V1[1] + 1000,
+    });
+    assert.equal(next.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3/);
   });
 });

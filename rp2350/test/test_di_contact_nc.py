@@ -9,9 +9,19 @@ sys.path.insert(0, str(ROOT / "firmware"))
 
 import security_light as sl
 import toyoshima_security as ts
-from lib.tisly_chatter_guard import STUCK_MS, ChatterGuard, is_triggered
+from lib.tisly_chatter_guard import (
+    BOOT_MASK_MS,
+    STUCK_MS,
+    ChatterGuard,
+    is_triggered,
+)
 
 DEBOUNCE_MS = 100
+
+
+def _settled_guard():
+    """起動15秒のマスクを過ぎた状態で、接点の判定を見る。"""
+    return ChatterGuard(boot_ms=-(BOOT_MASK_MS + 1))
 
 
 def _swallow_task(coro):
@@ -71,7 +81,7 @@ def test_toyoshima_nc_idle_led_on_does_not_stick():
     assert is_triggered(True, "NC") is False
     assert ts.di_is_triggered(True, 1) is False
     assert ts.di_is_triggered(True, 2) is False
-    guard = ChatterGuard()
+    guard = _settled_guard()
     for di in (1, 2):
         guard.note_level(di, 0, is_triggered(True, "NC"))
         guard.note_level(di, STUCK_MS, is_triggered(True, "NC"))
@@ -105,7 +115,7 @@ def test_toyoshima_nc_beam_break_fires_event_and_night_lights():
 
 def test_toyoshima_nc_led_off_15s_sticks_then_led_on_clears():
     """消灯が15秒で張り付き、点灯へ戻るとすぐ解ける。"""
-    guard = ChatterGuard()
+    guard = _settled_guard()
     blocked = is_triggered(False, "NC")
     guard.note_level(1, 0, blocked)
     guard.note_level(1, STUCK_MS - 1, blocked)
@@ -126,7 +136,7 @@ def test_itabashi_no_led_off_is_idle_and_led_on_detects():
     assert is_triggered(False, "NO") is False
     assert is_triggered(True, "NO") is True
     assert is_triggered(False, None) is False
-    guard = ChatterGuard()
+    guard = _settled_guard()
     guard.note_level(1, 0, is_triggered(False, "NO"))
     guard.note_level(1, STUCK_MS + 1000, is_triggered(False, "NO"))
     assert guard.relays_paused(1) is False
@@ -162,10 +172,11 @@ def test_itabashi_no_led_off_is_idle_and_led_on_detects():
 
 
 def test_chatter_five_in_ten_minutes_holds_relays_and_keeps_event():
-    """10分5回は15分リレーを止め、通知は残す。"""
+    """10分5回はリレーを止め、通知は残す。起動15秒は数えない。"""
     events = []
     outputs = {}
     ctrl = _night_toyoshima(events, outputs)
+    ctrl.chatter = ChatterGuard(boot_ms=-(BOOT_MASK_MS + 1))
     now = 0
     for _ in range(5):
         ctrl.chatter.note_abort(2, now)

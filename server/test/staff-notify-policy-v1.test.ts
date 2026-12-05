@@ -8,6 +8,7 @@ import {
   setStaffCriticalEnabledV1,
   setStaffNormalAlwaysV1,
   setStaffTempNotifyV1,
+  staffNotifyViewV1,
 } from "../src/notification/staff-notify-policy-v1.js";
 
 const T0 = Date.parse("2026-11-19T05:00:00.000Z");
@@ -182,5 +183,21 @@ describe("staff-notify-policy-v1", () => {
     assert.match(staff, /sf-staff-notify/);
     assert.doesNotMatch(customer, /作業中のみ社内通知を受信/);
     assert.doesNotMatch(customer, /sf-staff-notify/);
+  });
+
+  it("explains always-on as receiving, not stopped", () => {
+    resetStaffNotifyPolicyForTestV1();
+    const itabashi = staffNotifyViewV1(ITABASHI, T0);
+    assert.equal(itabashi.statusLabel, "常時受信（ON）");
+    assert.match(itabashi.hint, /常時届きます/);
+    assert.doesNotMatch(itabashi.hint, /停止中です/);
+    setStaffNormalAlwaysV1(TOYOSHIMA, true);
+    const always = staffNotifyViewV1(TOYOSHIMA, T0);
+    assert.equal(always.statusLabel, "常時受信（ON）");
+    assert.match(always.hint, /届いています/);
+    assert.doesNotMatch(always.hint, /停止中です/);
+    setStaffNormalAlwaysV1(TOYOSHIMA, false);
+    const stopped = staffNotifyViewV1(TOYOSHIMA, T0);
+    assert.match(stopped.hint, /停止中です/);
   });
 });

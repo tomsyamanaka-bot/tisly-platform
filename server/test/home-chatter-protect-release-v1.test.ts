@@ -14,10 +14,14 @@ const { createApp } = await import("../src/app.js");
 const { closeDatabase, getDatabase } = await import("../src/db/database.js");
 const { signToken } = await import("../src/auth/jwt.js");
 const {
+  CHATTER_STAFF_TITLE_V1,
   chatterProtectViewV1,
   ingestChatterProtectV1,
   resetChatterProtectForTestV1,
 } = await import("../src/home/home-chatter-protect-v1.js");
+const { pickRealmTokenV1 } = await import(
+  "../public/js/tisly-auth-realm-v1.js"
+);
 const { resetDeviceHealthForTestV1 } = await import(
   "../src/home/home-device-health-v1.js"
 );
@@ -155,5 +159,53 @@ describe("chatter protect staff release API", () => {
     assert.equal(chatterProtectViewV1(TOYO).sensors.length, 0);
     assert.equal(chatterProtectViewV1(ITABASHI).active, true);
     assert.equal(chatterProtectViewV1(ITABASHI).sensors[0]?.di, 1);
+  });
+
+  it("releases from /app with the staff token while a customer token remains", async () => {
+    armBoth(Date.now());
+    const staff = staffToken();
+    const customer = customerToken();
+    const picked = pickRealmTokenV1({
+      surface: "staff",
+      staff,
+      customer,
+      legacyAdmin: customer,
+      legacySession: customer,
+    });
+    assert.equal(picked, staff);
+    assert.equal(
+      pickRealmTokenV1({
+        surface: "customer",
+        staff,
+        customer,
+        legacyAdmin: staff,
+        legacySession: staff,
+      }),
+      customer
+    );
+    const denied = await request(app)
+      .post("/api/home/v1/chatter-protect/release")
+      .set("Authorization", `Bearer ${customer}`)
+      .set("X-Tisly-Surface", "customer")
+      .set("Referer", "https://tisly.jp/customer")
+      .send({ siteId: ITABASHI });
+    assert.equal(denied.status, 403);
+    const ok = await request(app)
+      .post("/api/home/v1/chatter-protect/release")
+      .set("Authorization", `Bearer ${picked}`)
+      .set("X-Tisly-Surface", "staff")
+      .set("Referer", "https://tisly.jp/app/security")
+      .send({ siteId: ITABASHI });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.active, false);
+    const next = ingestChatterProtectV1({
+      siteId: ITABASHI,
+      di: 1,
+      sensorName: "駐車場センサー",
+      phase: "enter",
+      nowMs: Date.now(),
+    });
+    assert.equal(next.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    assert.match(chatterProtectViewV1(ITABASHI).staffBadge, /段階1\/3/);
   });
 });

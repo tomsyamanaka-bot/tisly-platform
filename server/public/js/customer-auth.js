@@ -1,6 +1,13 @@
 /** Shared customer session helpers — Phase 2081–2120 */
 
 import { DEFAULT_FETCH_TIMEOUT_MS, fetchJson } from "./tisly-fetch-v1.js";
+import {
+  CUSTOMER_TOKEN_KEY,
+  STAFF_TOKEN_KEY,
+  pickRealmTokenV1,
+  surfaceFromPathV1,
+  tokenRealmV1,
+} from "./tisly-auth-realm-v1.js";
 
 const ADMIN_TOKEN_KEY = "tisly_admin_token";
 const SESSION_TOKEN_KEY = "tisly_token";
@@ -16,10 +23,51 @@ export function customerCodeFromPath() {
   return m ? m[1].toUpperCase() : "";
 }
 
-function isCustomerPortalPath() {
-  if (typeof location === "undefined") return false;
-  const path = location.pathname || "";
-  return path === "/customer" || path.startsWith("/customer/");
+function currentSurface() {
+  if (typeof location === "undefined") return "unknown";
+  return surfaceFromPathV1(location.pathname || "");
+}
+
+function readKey(storage, key) {
+  try {
+    return storage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function tokenForSurface(surface) {
+  const customer =
+    readKey(
+      typeof localStorage !== "undefined" ? localStorage : null,
+      CUSTOMER_TOKEN_KEY
+    ) ||
+    readKey(
+      typeof sessionStorage !== "undefined" ? sessionStorage : null,
+      CUSTOMER_TOKEN_KEY
+    );
+  return pickRealmTokenV1({
+    surface: surface === "customer" ? "customer" : "staff",
+    staff: usableTokenV1(
+      readKey(
+        typeof localStorage !== "undefined" ? localStorage : null,
+        STAFF_TOKEN_KEY
+      )
+    ),
+    customer: usableTokenV1(customer),
+    legacyAdmin: usableTokenV1(
+      readKey(
+        typeof localStorage !== "undefined" ? localStorage : null,
+        ADMIN_TOKEN_KEY
+      )
+    ),
+    legacySession: usableTokenV1(
+      readKey(
+        typeof sessionStorage !== "undefined" ? sessionStorage : null,
+        SESSION_TOKEN_KEY
+      )
+    ),
+  });
 }
 
 /**
@@ -49,34 +97,31 @@ function usableTokenV1(token) {
 }
 
 export function getCustomerToken() {
-  const admin = usableTokenV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "");
-  const session = usableTokenV1(
-    sessionStorage.getItem(SESSION_TOKEN_KEY) || ""
-  );
-  /* お客様画面は施主セッションを先に使う。
-     期限切れの社内トークンでは落とさない。 */
-  if (isCustomerPortalPath() && session) return session;
-  return admin || session;
+  const surface = currentSurface();
+  /* お客様画面は施主の鍵だけ。
+     社内画面は社内の鍵だけ。混ぜない。 */
+  if (surface === "customer") return tokenForSurface("customer");
+  if (surface === "staff") return tokenForSurface("staff");
+  return tokenForSurface("staff") || tokenForSurface("customer");
 }
 
-/** 直前のトークンと違う、まだ有効なセッション */
+/** 直前のトークンと違う、まだ有効な同じ画面の鍵 */
 export function alternateSessionTokenV1(sent) {
   const used = String(sent || "").replace(/^Bearer\s+/i, "");
-  const session = usableTokenV1(
-    sessionStorage.getItem(SESSION_TOKEN_KEY) || ""
-  );
-  const admin = usableTokenV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "");
-  if (session && session !== used) return session;
-  if (admin && admin !== used) return admin;
+  const surface = currentSurface();
+  const next =
+    surface === "customer"
+      ? tokenForSurface("customer")
+      : tokenForSurface("staff");
+  if (next && next !== used) return next;
   return "";
 }
 
-/** 通ったトークンを両方の保存へ揃える */
+/** 通った鍵を、その種類の保存へ揃える。 */
 export function adoptTislySessionTokenV1(token) {
   const value = usableTokenV1(token);
   if (!value) return;
-  localStorage.setItem(ADMIN_TOKEN_KEY, value);
-  sessionStorage.setItem(SESSION_TOKEN_KEY, value);
+  setCustomerToken(value);
 }
 
 const LIVE_OWNER_CODES_V1 = new Set([
@@ -134,7 +179,9 @@ export function getTislySessionHeadersV1(extra) {
   const token = getCustomerToken();
   const code = customerCodeFromPath();
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (code) headers["X-Tisly-Customer-Code"] = code;
+  if (code && currentSurface() !== "staff") {
+    headers["X-Tisly-Customer-Code"] = code;
+  }
   return headers;
 }
 
@@ -149,30 +196,39 @@ try {
         url.startsWith("/api/") || url.includes("://tisly.jp/api/");
       if (!sameOriginApi) return origFetch(input, init);
       const headers = new Headers(init?.headers || undefined);
-      if (!headers.has("Authorization")) {
-        const token = getCustomerToken();
-        if (token) headers.set("Authorization", `Bearer ${token}`);
-      }
-      if (!headers.has("X-Tisly-Customer-Code")) {
-        const code = customerCodeFromPath();
-        if (code) headers.set("X-Tisly-Customer-Code", code);
-      }
-      /* お客様画面は社内ヘッダで上書きしない。
-         /app は未指定のときだけ社内にする。 */
       const path =
         typeof location !== "undefined" ? location.pathname || "" : "";
-      const customerPath =
-        path === "/customer" || path.startsWith("/customer/");
-      if (customerPath) {
-        headers.set("X-Tisly-Surface", "customer");
-      } else if (
-        !headers.has("X-Tisly-Surface") &&
-        (path === "/app" ||
-          path.startsWith("/app/") ||
-          path === "/security-v1" ||
-          path.startsWith("/security-v1"))
+      const surface = surfaceFromPathV1(path);
+      const wanted =
+        surface === "customer"
+          ? tokenForSurface("customer")
+          : surface === "staff"
+            ? tokenForSurface("staff")
+            : tokenForSurface("staff") || tokenForSurface("customer");
+      const existing = String(headers.get("Authorization") || "").replace(
+        /^Bearer\s+/i,
+        ""
+      );
+      const existingRealm = tokenRealmV1(existing);
+      /* 画面と違う鍵は外す。顧客鍵を /app へ残さない。 */
+      if (surface === "staff" || surface === "customer") {
+        if (wanted && existingRealm !== surface) {
+          headers.set("Authorization", `Bearer ${wanted}`);
+        } else if (!wanted && existing && existingRealm !== surface) {
+          headers.delete("Authorization");
+        } else if (!existing && wanted) {
+          headers.set("Authorization", `Bearer ${wanted}`);
+        }
+        headers.set("X-Tisly-Surface", surface);
+      } else if (!headers.has("Authorization") && wanted) {
+        headers.set("Authorization", `Bearer ${wanted}`);
+      }
+      if (
+        surface !== "staff" &&
+        !headers.has("X-Tisly-Customer-Code")
       ) {
-        headers.set("X-Tisly-Surface", "staff");
+        const code = customerCodeFromPath();
+        if (code) headers.set("X-Tisly-Customer-Code", code);
       }
       return origFetch(input, { ...(init || {}), headers });
     };
@@ -182,22 +238,43 @@ try {
 }
 
 export function setCustomerToken(token, customerCode) {
-  if (token) {
+  if (!token) return;
+  const realm = tokenRealmV1(token);
+  if (realm === "staff") {
+    localStorage.setItem(STAFF_TOKEN_KEY, token);
     localStorage.setItem(ADMIN_TOKEN_KEY, token);
     sessionStorage.setItem(SESSION_TOKEN_KEY, token);
-    if (customerCode) {
-      const code = customerCode.toUpperCase();
-      sessionStorage.setItem(CUSTOMER_CODE_KEY, code);
-      localStorage.setItem(CUSTOMER_CODE_KEY, code);
-    }
-  } else {
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
-    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    return;
+  }
+  localStorage.setItem(CUSTOMER_TOKEN_KEY, token);
+  sessionStorage.setItem(CUSTOMER_TOKEN_KEY, token);
+  /* 社内鍵が残っているときは、古い鍵を上書きしない。 */
+  if (tokenRealmV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "") !== "staff") {
+    localStorage.setItem(ADMIN_TOKEN_KEY, token);
+  }
+  if (
+    tokenRealmV1(sessionStorage.getItem(SESSION_TOKEN_KEY) || "") !== "staff"
+  ) {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+  }
+  if (customerCode) {
+    const code = customerCode.toUpperCase();
+    sessionStorage.setItem(CUSTOMER_CODE_KEY, code);
+    localStorage.setItem(CUSTOMER_CODE_KEY, code);
   }
 }
 
 export function clearCustomerToken() {
-  setCustomerToken("");
+  localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+  sessionStorage.removeItem(CUSTOMER_TOKEN_KEY);
+  if (tokenRealmV1(localStorage.getItem(ADMIN_TOKEN_KEY) || "") !== "staff") {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+  }
+  if (
+    tokenRealmV1(sessionStorage.getItem(SESSION_TOKEN_KEY) || "") !== "staff"
+  ) {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  }
   sessionStorage.removeItem(CUSTOMER_CODE_KEY);
   localStorage.removeItem(CUSTOMER_CODE_KEY);
 }

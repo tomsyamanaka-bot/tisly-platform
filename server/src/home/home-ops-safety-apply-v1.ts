@@ -44,6 +44,7 @@ export async function applySensorPushGateV1(input: {
   const gate = observeSensorHitV1(input);
   if (chatterProtectBlocksCustomerPushV1(input.siteId, input.di)) {
     gate.allowCustomerPush = false;
+    if (gate.reason === "allow") gate.reason = "chatter";
   }
   if (gate.logMessage) {
     try {

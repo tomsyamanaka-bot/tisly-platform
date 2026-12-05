@@ -156,6 +156,7 @@ import {
 import {
   chatterProtectViewV1,
   chatterReleaseBlockedReasonV1,
+  markChatterBootMaskV1,
   reconcileChatterProtectV1,
   releaseChatterProtectForSiteV1,
 } from "../../home/home-chatter-protect-v1.js";
@@ -1202,6 +1203,10 @@ homeRouter.post("/hardware/shelly-cold-reboot", async (req, res) => {
       siteId,
       actor: String(req.body?.actor ?? "operator-pro"),
     });
+    if (result.ok) {
+      /* 電源が戻るまでの接点ノイズを、15秒数えない。 */
+      markChatterBootMaskV1(siteId);
+    }
     res.json({ siteId, ...result });
   } catch (err) {
     res.status(500).json({
@@ -1248,7 +1253,7 @@ homeRouter.get("/chatter-protect", (req, res) => {
     return;
   }
   res.setHeader("Cache-Control", "no-store");
-  /* 状態を返す前に、15分正常と再起動を反映する */
+  /* 状態を返す前に、段階の時間と再起動を反映する */
   reconcileChatterProtectV1({
     siteId,
     levels: readChatterLiveLevelsV1(siteId),

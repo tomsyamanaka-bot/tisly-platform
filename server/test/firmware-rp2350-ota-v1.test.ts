@@ -541,7 +541,7 @@ describe("firmware-rp2350-ota-v1", () => {
       "/api/firmware/itabashi/version?firmware_version=1.6.6"
     );
     assert.equal(itabashi.body.siteId, "itabashi");
-    assert.equal(itabashi.body.version, "1.6.16");
+    assert.equal(itabashi.body.version, "1.6.17");
     assert.equal(itabashi.body.pending, false);
     assert.equal(itabashi.body.update_required, false);
     assert.equal(itabashi.body.files.includes("mmwave_gpio44.py"), true);
@@ -562,9 +562,16 @@ describe("firmware-rp2350-ota-v1", () => {
     assert.equal(itabashiCurrent.body.pending, false);
     assert.equal(itabashiCurrent.body.update_required, false);
     const itabashiLatest = await request(app).get(
+      "/api/firmware/itabashi/version?firmware_version=1.6.17"
+    );
+    assert.equal(itabashiLatest.body.pending, false);
+    assert.equal(itabashiLatest.body.update_required, false);
+    assert.equal(itabashiLatest.body.has_ota_update, false);
+    const itabashiBehind = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.16"
     );
-    assert.equal(itabashiLatest.body.update_required, false);
+    assert.equal(itabashiBehind.body.pending, false);
+    assert.equal(itabashiBehind.body.update_required, false);
     const itabashi614 = await request(app).get(
       "/api/firmware/itabashi/version?firmware_version=1.6.14"
     );

@@ -303,6 +303,7 @@ async function dispatchPatternPushV1(input: {
   di: 1 | 2;
   allowCustomerPush?: boolean;
   relayStaff?: boolean;
+  reason?: string;
 }): Promise<boolean> {
   const { siteId, pattern, armed, lightsActive, rules, di } = input;
   const staffOnly = input.allowCustomerPush === false && input.relayStaff === true;
@@ -317,6 +318,11 @@ async function dispatchPatternPushV1(input: {
   }
 
   if (input.allowCustomerPush === false && !staffOnly) {
+    if (input.reason === "chatter") {
+      console.log(
+        `[home-security] DI${di} push held (chatter protect) site=${siteId}`
+      );
+    }
     return false;
   }
   if (isDiPushInCooldown(siteId, di)) {
@@ -514,6 +520,7 @@ async function handleDiRisingEdgeV1(
     di,
     allowCustomerPush: gate.allowCustomerPush,
     relayStaff: gate.reason === "maintenance",
+    reason: gate.reason,
   });
   return { pattern: resolvedPattern, pushSent };
 }

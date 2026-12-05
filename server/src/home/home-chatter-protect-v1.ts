@@ -1,8 +1,10 @@
 /**
  * 自動サイレント退避の保持と解除。
  * 顧客の Push 購読へは出さない。
- * 同じ退避は 1 回だけ。復帰のあとだけ次を出す。
- * 15分正常、または再起動でフラグを消す。
+ * 同じ退避は 1 回だけ。再検知では延ばさない。
+ * 1回目は5分、30分以内の再発は15分、
+ * その次は60分で戻す。30分静かなら段階は0。
+ * 起動から15秒は電源ノイズを数えない。
  * 実機のデバウンスと端子はここでは変えない。
  */
 
@@ -17,13 +19,33 @@ import { opsSiteDisplayNameV1, canonicalOpsSiteKeyV1 } from "./home-ops-safety-v
 
 export const CHATTER_STAFF_TITLE_V1 =
   "【TiSLY保守】メンテナンス推奨（自動保護発動）";
+export const CHATTER_ESCALATION_TITLE_V1 =
+  "【TiSLY保守】連続チャタリング（要点検）";
 export const CHATTER_STAFF_LOG_V1 =
   "🔧 要メンテナンス（自動保護発動中）";
-export const CHATTER_STAFF_BADGE_V1 =
-  "🔧 要メンテナンス（連続チャタリング保護中・15分正常で自動復帰）";
+
+/** 段階1は5分、2は15分、3は60分。 */
+export function chatterStaffBadgeV1(stage: number): string {
+  const n = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
+  const minutes = n === 3 ? 60 : n === 2 ? 15 : 5;
+  return (
+    "🔧 要メンテナンス（連続チャタリング保護中・" +
+    `段階${n}/3・${minutes}分で自動復帰）`
+  );
+}
+
+export const CHATTER_STAFF_BADGE_V1 = chatterStaffBadgeV1(1);
 export const CHATTER_CUSTOMER_BADGE_V1 =
   "🛡️ 自動保護モード中（TOMS保守センターへ点検連携済み）";
-export const CHATTER_RECOVER_MS_V1 = 15 * 60 * 1000;
+/** 1段目の停止。古い呼び出しはこれを5分として使う。 */
+export const CHATTER_RECOVER_MS_V1 = 5 * 60 * 1000;
+export const CHATTER_BOOT_MASK_MS_V1 = 15 * 1000;
+export const CHATTER_STAGE_RESET_MS_V1 = 30 * 60 * 1000;
+export const CHATTER_STAGE_HOLD_MS_V1: Record<number, number> = {
+  1: 5 * 60 * 1000,
+  2: 15 * 60 * 1000,
+  3: 60 * 60 * 1000,
+};
 export const CHATTER_RELEASE_BLOCK_V1 =
   "お客様画面からは保護を解除できません";
 
@@ -31,9 +53,6 @@ export const CHATTER_RELEASE_BLOCK_V1 =
 const UPTIME_JITTER_SEC_V1 = 5;
 /** 起動直後の電源投入とみなす秒。 */
 const FRESH_POWER_ON_SEC_V1 = 180;
-/** このあいだの検知だけ、解除を止める。 */
-const LEVEL_FRESH_MS_V1 = 2 * 60 * 1000;
-
 const STAFF_RELEASE_ROLES_V1 = new Set([
   "admin",
   "super_admin",
@@ -78,6 +97,9 @@ interface SlotV1 {
   since: string;
   lastFaultAt?: string;
   pushSent: boolean;
+  stage?: number;
+  holdMs?: number;
+  escalateNotified?: boolean;
 }
 
 interface LevelV1 {
@@ -88,12 +110,20 @@ interface LevelV1 {
 interface BootV1 {
   uptimeSec: number | null;
   resetReason: string | null;
+  bootAtMs?: number;
+  pendingReboot?: boolean;
+}
+
+interface StageBookV1 {
+  stage: number;
+  clearedAt: string;
 }
 
 interface StoreV1 {
   slots: Record<string, SlotV1>;
   levels: Record<string, LevelV1>;
   boots: Record<string, BootV1>;
+  stages: Record<string, StageBookV1>;
 }
 
 export interface ChatterPushV1 {
@@ -140,7 +170,7 @@ let processMirror: StoreV1 | null = null;
 let fileOverride: string | null = null;
 
 function emptyStore(): StoreV1 {
-  return { slots: {}, levels: {}, boots: {} };
+  return { slots: {}, levels: {}, boots: {}, stages: {} };
 }
 
 function storePath(): string {
@@ -153,6 +183,7 @@ function normalizeStore(parsed: Partial<StoreV1> | null): StoreV1 {
     slots: parsed?.slots ?? {},
     levels: parsed?.levels ?? {},
     boots: parsed?.boots ?? {},
+    stages: parsed?.stages ?? {},
   };
 }
 
@@ -220,13 +251,6 @@ function slotKey(siteId: string, di: number): string {
   return `${canonicalOpsSiteKeyV1(siteId)}:DI${di}`;
 }
 
-function faultMs(slot: SlotV1): number {
-  const last = Date.parse(slot.lastFaultAt || "");
-  if (Number.isFinite(last)) return last;
-  const since = Date.parse(slot.since || "");
-  return Number.isFinite(since) ? since : 0;
-}
-
 export function chatterSensorNameV1(
   siteId: string,
   di: number,
@@ -247,15 +271,35 @@ export function chatterStaffBodyV1(siteName: string, sensorName: string): string
   );
 }
 
+export function chatterEscalationBodyV1(
+  siteName: string,
+  sensorName: string
+): string {
+  return (
+    `${siteName} の ${sensorName} で連続チャタリング（要点検）です。` +
+    "60分停止します。夜間の連続通知は出していません。"
+  );
+}
+
+function holdMsForStage(stage: number): number {
+  if (stage >= 3) return CHATTER_STAGE_HOLD_MS_V1[3];
+  if (stage === 2) return CHATTER_STAGE_HOLD_MS_V1[2];
+  return CHATTER_STAGE_HOLD_MS_V1[1];
+}
+
 function pushFor(
   siteId: string,
   siteName: string,
   sensorName: string,
-  di: number
+  di: number,
+  stage: number
 ): ChatterPushV1 {
+  const escalate = stage >= 3;
   return {
-    title: CHATTER_STAFF_TITLE_V1,
-    body: chatterStaffBodyV1(siteName, sensorName),
+    title: escalate ? CHATTER_ESCALATION_TITLE_V1 : CHATTER_STAFF_TITLE_V1,
+    body: escalate
+      ? chatterEscalationBodyV1(siteName, sensorName)
+      : chatterStaffBodyV1(siteName, sensorName),
     eventType: "ops_chatter_protect",
     audience: "toms",
     url: "/app/security",
@@ -361,12 +405,36 @@ function rememberLevels(
   return changed;
 }
 
-function levelBlocksClear(store: StoreV1, key: string, nowMs: number): boolean {
-  const level = store.levels[key];
-  if (!level || level.active !== true) return false;
-  const at = Date.parse(level.at);
-  if (!Number.isFinite(at)) return false;
-  return nowMs - at <= LEVEL_FRESH_MS_V1;
+function levelIsActive(store: StoreV1, key: string): boolean {
+  return store.levels[key]?.active === true;
+}
+
+function inBootMask(store: StoreV1, siteKey: string, nowMs: number): boolean {
+  const at = store.boots[siteKey]?.bootAtMs;
+  if (at == null || !Number.isFinite(at)) return false;
+  return nowMs - at < CHATTER_BOOT_MASK_MS_V1;
+}
+
+function nextStage(book: StageBookV1 | undefined, nowMs: number): number {
+  if (!book?.clearedAt) return 1;
+  const cleared = Date.parse(book.clearedAt);
+  if (!Number.isFinite(cleared)) return 1;
+  if (nowMs - cleared >= CHATTER_STAGE_RESET_MS_V1) return 1;
+  const prev = Number(book.stage) || 0;
+  if (prev < 1) return 1;
+  return Math.min(3, prev + 1);
+}
+
+function rememberStage(
+  store: StoreV1,
+  key: string,
+  stage: number,
+  nowMs: number
+): void {
+  store.stages[key] = {
+    stage: stage >= 3 ? 3 : stage === 2 ? 2 : 1,
+    clearedAt: new Date(nowMs).toISOString(),
+  };
 }
 
 function siteHasSlot(store: StoreV1, siteKey: string): boolean {
@@ -382,7 +450,8 @@ function noteBoot(
   store: StoreV1,
   siteKey: string,
   uptimeSec: unknown,
-  resetReason: unknown
+  resetReason: unknown,
+  nowMs: number
 ): { restarted: boolean; changed: boolean } {
   const uptime = parseUptimeSecV1(uptimeSec);
   const reason = parseResetReasonV1(resetReason);
@@ -411,13 +480,28 @@ function noteBoot(
   ) {
     restarted = true;
   }
+  let bootAtMs = prev.bootAtMs;
+  if (uptime != null) {
+    const computed = nowMs - uptime * 1000;
+    if (
+      restarted ||
+      bootAtMs == null ||
+      computed > bootAtMs + CHATTER_BOOT_MASK_MS_V1
+    ) {
+      bootAtMs = computed;
+    }
+  }
   const next: BootV1 = {
     uptimeSec: uptime ?? prev.uptimeSec,
     resetReason: reason ?? prev.resetReason,
+    bootAtMs,
+    pendingReboot: restarted || prev.pendingReboot === true,
   };
   const changed =
     next.uptimeSec !== prev.uptimeSec ||
-    next.resetReason !== prev.resetReason;
+    next.resetReason !== prev.resetReason ||
+    next.bootAtMs !== prev.bootAtMs ||
+    next.pendingReboot !== prev.pendingReboot;
   if (changed) store.boots[siteKey] = next;
   return { restarted, changed };
 }
@@ -439,24 +523,33 @@ function recoverSite(
   const prefix = `${siteKey}:`;
   const cleared: number[] = [];
   let dirty = false;
-  const stamp = new Date(input.nowMs).toISOString();
+  const masked = inBootMask(store, siteKey, input.nowMs);
+  const boot = store.boots[siteKey];
+  const pending = boot?.pendingReboot === true;
+  if (!masked && pending && boot) {
+    boot.pendingReboot = false;
+    dirty = true;
+  }
   for (const [key, slot] of Object.entries(store.slots)) {
     if (!key.startsWith(prefix)) continue;
-    if (levelBlocksClear(store, key, input.nowMs)) {
-      if (slot.lastFaultAt !== stamp) {
-        slot.lastFaultAt = stamp;
-        store.slots[key] = slot;
-        dirty = true;
-      }
-      continue;
-    }
-    const faultAt = faultMs(slot);
-    const aged = input.nowMs - faultAt >= CHATTER_RECOVER_MS_V1;
+    /* 起動15秒は、ノイズで消しも延ばしもしない。 */
+    if (masked) continue;
+    const since = Date.parse(slot.since || "");
+    const stage = slot.stage || 1;
+    const hold = slot.holdMs || holdMsForStage(stage);
+    const aged = Number.isFinite(since) && input.nowMs - since >= hold;
     const healthReboot =
       input.honorHealthReboot === true &&
-      faultAt > 0 &&
-      deviceUptimeRolledBackSinceV1(siteKey, faultAt);
-    if (aged || input.reboot === true || healthReboot) {
+      Number.isFinite(since) &&
+      since > 0 &&
+      deviceUptimeRolledBackSinceV1(siteKey, since);
+    const reboot =
+      input.reboot === true || pending || healthReboot;
+    const detecting = levelIsActive(store, key);
+    /* 停止時間は検知が残っていても満了で戻す。
+       再起動だけは、入力が正常なときすぐ消す。 */
+    if (aged || (reboot && !detecting)) {
+      rememberStage(store, key, stage, input.nowMs);
       dropSlot(store, key);
       cleared.push(slot.di);
       dirty = true;
@@ -469,8 +562,11 @@ export function chatterProtectViewV1(siteId: string): ChatterViewV1 {
   const store = loadStore();
   const prefix = `${canonicalOpsSiteKeyV1(siteId)}:`;
   const sensors: ChatterViewV1["sensors"] = [];
+  let stage = 1;
   for (const [key, slot] of Object.entries(store.slots)) {
     if (!key.startsWith(prefix)) continue;
+    const rowStage = slot.stage || 1;
+    if (rowStage > stage) stage = rowStage;
     sensors.push({
       di: slot.di,
       sensorName: slot.sensorName,
@@ -480,7 +576,9 @@ export function chatterProtectViewV1(siteId: string): ChatterViewV1 {
   sensors.sort((a, b) => a.di - b.di);
   return {
     active: sensors.length > 0,
-    staffBadge: CHATTER_STAFF_BADGE_V1,
+    staffBadge: sensors.length
+      ? chatterStaffBadgeV1(stage)
+      : CHATTER_STAFF_BADGE_V1,
     customerBadge: CHATTER_CUSTOMER_BADGE_V1,
     logLabel: CHATTER_STAFF_LOG_V1,
     sensors,
@@ -503,7 +601,7 @@ export function chatterProtectBlocksCustomerPushV1(
 
 /**
  * 状態取得と定期確認で、期限の来た保護を消す。
- * 検知中の DI は、正常になるまで残す。
+ * 検知が残っていても、段階の時間で戻す。
  */
 export function reconcileChatterProtectV1(input: {
   siteId: string;
@@ -560,7 +658,7 @@ export function reconcileChatterProtectAllV1(input?: {
 
 /**
  * ハートビートで DI と稼働秒を見て、
- * 15分正常か再起動なら保護を消す。
+ * 段階の時間か、正常な再起動で保護を消す。
  */
 export function observeChatterProtectSampleV1(input: {
   siteId: string;
@@ -575,7 +673,13 @@ export function observeChatterProtectSampleV1(input: {
   const store = loadStore();
   const levels = mergeLevels(input.levels, input.inputStates);
   const levelsChanged = rememberLevels(store, siteKey, levels, nowMs);
-  const boot = noteBoot(store, siteKey, input.uptimeSec, input.resetReason);
+  const boot = noteBoot(
+    store,
+    siteKey,
+    input.uptimeSec,
+    input.resetReason,
+    nowMs
+  );
   const recovered = recoverSite(store, siteKey, {
     nowMs,
     reboot: boot.restarted,
@@ -599,6 +703,10 @@ export function releaseChatterProtectForSiteV1(
   for (const key of Object.keys(store.slots)) {
     if (!key.startsWith(prefix)) continue;
     dropSlot(store, key);
+  }
+  for (const key of Object.keys(store.stages)) {
+    if (!key.startsWith(prefix)) continue;
+    delete store.stages[key];
   }
   saveStore(store);
   return chatterProtectViewV1(siteId);
@@ -625,6 +733,25 @@ export function chatterReleaseBlockedReasonV1(input: {
     return null;
   }
   return CHATTER_RELEASE_BLOCK_V1;
+}
+
+/** Shelly 再起動の直後から、15秒マスクを始める。 */
+export function markChatterBootMaskV1(
+  siteId: string,
+  nowMs: number = Date.now()
+): void {
+  const siteKey = canonicalOpsSiteKeyV1(siteId);
+  if (!siteKey) return;
+  const store = loadStore();
+  const prev = store.boots[siteKey] ?? {
+    uptimeSec: null,
+    resetReason: null,
+  };
+  const at = Number.isFinite(nowMs) ? nowMs : Date.now();
+  prev.bootAtMs = Math.max(prev.bootAtMs ?? 0, at);
+  prev.pendingReboot = true;
+  store.boots[siteKey] = prev;
+  saveStore(store);
 }
 
 export function ingestChatterProtectV1(input: {
@@ -655,7 +782,12 @@ export function ingestChatterProtectV1(input: {
       phase,
     };
   }
+  const nowMs = input.nowMs ?? Date.now();
   if (phase === "clear") {
+    const current = store.slots[key];
+    if (current) {
+      rememberStage(store, key, current.stage || 1, nowMs);
+    }
     dropSlot(store, key);
     saveStore(store);
     return {
@@ -670,26 +802,36 @@ export function ingestChatterProtectV1(input: {
       phase,
     };
   }
-  const nowMs = input.nowMs ?? Date.now();
-  const existing = store.slots[key];
-  if (existing?.pushSent) {
-    existing.sensorName = sensorName;
-    existing.reason = String(input.reason || existing.reason || "chatter");
-    existing.lastFaultAt = new Date(nowMs).toISOString();
-    store.slots[key] = existing;
-    saveStore(store);
+  const siteKey = canonicalOpsSiteKeyV1(siteId);
+  if (inBootMask(store, siteKey, nowMs)) {
     return {
       ok: true,
-      active: true,
+      active: Boolean(store.slots[key]),
       customerPush: false,
       staffPush: null,
-      siteId: canonicalOpsSiteKeyV1(siteId),
+      siteId: siteKey,
       siteName,
       sensorName,
       di,
       phase: "enter",
     };
   }
+  const existing = store.slots[key];
+  if (existing?.pushSent) {
+    /* 停止中の再通知では、復帰時刻を動かさない。 */
+    return {
+      ok: true,
+      active: true,
+      customerPush: false,
+      staffPush: null,
+      siteId: siteKey,
+      siteName,
+      sensorName,
+      di,
+      phase: "enter",
+    };
+  }
+  const stage = nextStage(store.stages[key], nowMs);
   const at = new Date(nowMs).toISOString();
   store.slots[key] = {
     di,
@@ -698,13 +840,16 @@ export function ingestChatterProtectV1(input: {
     since: at,
     lastFaultAt: at,
     pushSent: true,
+    stage,
+    holdMs: holdMsForStage(stage),
+    escalateNotified: stage >= 3,
   };
   saveStore(store);
   return {
     ok: true,
     active: true,
     customerPush: false,
-    staffPush: pushFor(siteId, siteName, sensorName, di),
+    staffPush: pushFor(siteId, siteName, sensorName, di, stage),
     siteId: canonicalOpsSiteKeyV1(siteId),
     siteName,
     sensorName,

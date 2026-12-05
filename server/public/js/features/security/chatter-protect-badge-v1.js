@@ -5,21 +5,19 @@
  */
 
 import { resolveSecuritySiteId } from "../../customer-tenant-session-v1.js";
+import {
+  LEGACY_ADMIN_TOKEN_KEY,
+  LEGACY_SESSION_TOKEN_KEY,
+  STAFF_TOKEN_KEY,
+  pickRealmTokenV1,
+} from "../../tisly-auth-realm-v1.js";
 import { showViewportToast } from "./toast-viewport-v1.js";
 
 const STAFF_BADGE =
-  "🔧 要メンテナンス（連続チャタリング保護中・15分正常で自動復帰）";
+  "🔧 要メンテナンス（連続チャタリング保護中・段階1/3・5分で自動復帰）";
 const CUSTOMER_BADGE =
   "🛡️ 自動保護モード中（TOMS保守センターへ点検連携済み）";
 const RELEASE_LABEL = "🔓 保護を今すぐ解除";
-const STAFF_ROLES = new Set([
-  "admin",
-  "super_admin",
-  "manager",
-  "installer",
-  "maintenance",
-  "surveyor",
-]);
 
 function customerView() {
   return document.body.classList.contains("sf-customer");
@@ -74,38 +72,25 @@ function paintRelease(active) {
   button.textContent = RELEASE_LABEL;
 }
 
-function tokenPayload(token) {
-  const part = String(token || "").split(".")[1] || "";
-  if (!part) return null;
-  try {
-    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    return JSON.parse(atob(pad));
-  } catch {
-    return null;
-  }
-}
-
-function tokenIsStaff(token) {
-  const payload = tokenPayload(token);
-  if (!payload) return false;
-  if (payload.scope === "platform") return true;
-  return STAFF_ROLES.has(String(payload.role || ""));
-}
-
 /** 社内トークンだけ付ける。顧客トークンは送らない。 */
 function staffToken() {
+  let staff = "";
   let session = "";
   let admin = "";
   try {
-    session = sessionStorage.getItem("tisly_token") || "";
-    admin = localStorage.getItem("tisly_admin_token") || "";
+    staff = localStorage.getItem(STAFF_TOKEN_KEY) || "";
+    session = sessionStorage.getItem(LEGACY_SESSION_TOKEN_KEY) || "";
+    admin = localStorage.getItem(LEGACY_ADMIN_TOKEN_KEY) || "";
   } catch {
     /* 保存領域が無いときは空のまま */
   }
-  if (tokenIsStaff(session)) return session;
-  if (tokenIsStaff(admin)) return admin;
-  return "";
+  return pickRealmTokenV1({
+    surface: "staff",
+    staff,
+    customer: "",
+    legacyAdmin: admin,
+    legacySession: session,
+  });
 }
 
 function staffHeaders() {

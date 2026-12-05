@@ -299,9 +299,15 @@ export function staffNotifyViewV1(
       : "点検中は社内受信ON";
     statusTone = "work";
   }
-  const hint = itabashi
-    ? "板橋自宅の通常イベントは常時届きます。止めるときは下の確認を使います。"
-    : "通常のセンサー通知は停止中です。点検中か、下の作業タイマーのあいだだけ届きます。";
+  let hint =
+    "通常のセンサー通知は停止中です。点検中か、下の作業タイマーのあいだだけ届きます。";
+  if (always) {
+    hint = itabashi
+      ? "板橋自宅の通常イベントは常時届きます。止めるときは下の確認を使います。"
+      : "通常のセンサー通知は届いています。止めるときは下の確認を使います。";
+  } else if (working) {
+    hint = "点検中か、下の作業タイマーのあいだだけ届きます。";
+  }
   return {
     itabashi,
     statusLabel,

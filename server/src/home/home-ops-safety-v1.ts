@@ -83,7 +83,7 @@ export interface MaintenanceViewV1 {
 
 export interface SensorGateV1 {
   allowCustomerPush: boolean;
-  reason: "allow" | "cooldown" | "flood" | "maintenance";
+  reason: "allow" | "cooldown" | "flood" | "maintenance" | "chatter";
   logPrefix: string;
   logMessage: string;
   staffAlert: { title: string; body: string } | null;

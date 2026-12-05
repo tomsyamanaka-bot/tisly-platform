@@ -2118,9 +2118,21 @@
   }
   .sf-online-pill {
     flex: 0 0 auto;
+    order: 2;
+    white-space: nowrap;
+  }
+  .sf-bell {
+    flex: 0 0 auto;
+    order: 3;
+    white-space: nowrap;
+  }
+  .sf-status-refresh {
+    order: 4;
+    flex: 1 1 100%;
   }
   .sf-select-inline {
-    flex: 1 1 auto;
+    order: 1;
+    flex: 1 1 100%;
     min-width: 0;
     max-width: 100%;
     width: 100%;
