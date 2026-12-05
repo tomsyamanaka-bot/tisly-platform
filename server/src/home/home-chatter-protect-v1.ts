@@ -4,6 +4,9 @@
  * 同じ退避は 1 回だけ。再検知では延ばさない。
  * 1回目は5分、30分以内の再発は15分、
  * その次は60分で戻す。30分静かなら段階は0。
+ * 停止中の解除・再進入・再起動では、
+ * 終了時刻も段階も通知時刻も動かさない。
+ * 60分の段は送信から60分、再送しない。
  * 起動から15秒は電源ノイズを数えない。
  * 実機のデバウンスと端子はここでは変えない。
  */
@@ -11,7 +14,6 @@
 import fs from "fs";
 import path from "path";
 import {
-  deviceUptimeRolledBackSinceV1,
   parseResetReasonV1,
   parseUptimeSecV1,
 } from "./home-device-health-v1.js";
@@ -119,11 +121,21 @@ interface StageBookV1 {
   clearedAt: string;
 }
 
+/** 停止枠と送信時刻。スロットが消えても残す。 */
+interface NoticeV1 {
+  stage: number;
+  startedAt: string;
+  holdUntil: string;
+  lastAlertSentAt?: string;
+  alertStage?: number;
+}
+
 interface StoreV1 {
   slots: Record<string, SlotV1>;
   levels: Record<string, LevelV1>;
   boots: Record<string, BootV1>;
   stages: Record<string, StageBookV1>;
+  notices: Record<string, NoticeV1>;
 }
 
 export interface ChatterPushV1 {
@@ -170,7 +182,7 @@ let processMirror: StoreV1 | null = null;
 let fileOverride: string | null = null;
 
 function emptyStore(): StoreV1 {
-  return { slots: {}, levels: {}, boots: {}, stages: {} };
+  return { slots: {}, levels: {}, boots: {}, stages: {}, notices: {} };
 }
 
 function storePath(): string {
@@ -184,6 +196,7 @@ function normalizeStore(parsed: Partial<StoreV1> | null): StoreV1 {
     levels: parsed?.levels ?? {},
     boots: parsed?.boots ?? {},
     stages: parsed?.stages ?? {},
+    notices: parsed?.notices ?? {},
   };
 }
 
@@ -201,9 +214,11 @@ function readStoreFile(): StoreV1 {
 function loadStore(): StoreV1 {
   if (memoryMode) {
     if (!memoryStore) memoryStore = emptyStore();
+    backfillNotices(memoryStore);
     return memoryStore;
   }
   if (!processMirror) processMirror = readStoreFile();
+  if (backfillNotices(processMirror)) saveStore(processMirror);
   return processMirror;
 }
 
@@ -285,6 +300,142 @@ function holdMsForStage(stage: number): number {
   if (stage >= 3) return CHATTER_STAGE_HOLD_MS_V1[3];
   if (stage === 2) return CHATTER_STAGE_HOLD_MS_V1[2];
   return CHATTER_STAGE_HOLD_MS_V1[1];
+}
+
+function parseMs(value: string | undefined): number {
+  const ms = Date.parse(value || "");
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** 60分の段だけ、送信から60分は再送しない。 */
+function stage3SilenceUntilMs(input: {
+  stage?: number;
+  alertStage?: number;
+  sentAt?: string;
+}): number {
+  const stage = Math.max(input.stage || 0, input.alertStage || 0);
+  if (stage < 3) return 0;
+  const sent = parseMs(input.sentAt);
+  if (!sent) return 0;
+  return sent + CHATTER_STAGE_HOLD_MS_V1[3];
+}
+
+/**
+ * いまの停止が終わる時刻。
+ * 枠の終了と、60分通知の送信時刻の遅い方。
+ */
+function protectedUntilMs(
+  store: StoreV1,
+  key: string,
+  slot?: SlotV1
+): number {
+  const notice = store.notices[key];
+  let until = 0;
+  if (notice) {
+    until = Math.max(until, parseMs(notice.holdUntil));
+    until = Math.max(
+      until,
+      stage3SilenceUntilMs({
+        stage: notice.stage,
+        alertStage: notice.alertStage,
+        sentAt: notice.lastAlertSentAt,
+      })
+    );
+  }
+  if (slot?.since) {
+    const since = parseMs(slot.since);
+    const stage = slot.stage || 1;
+    const hold = slot.holdMs || holdMsForStage(stage);
+    if (since) until = Math.max(until, since + hold);
+    if (slot.pushSent) {
+      until = Math.max(
+        until,
+        stage3SilenceUntilMs({
+          stage,
+          alertStage: slot.escalateNotified ? stage : stage,
+          sentAt: slot.since,
+        })
+      );
+    }
+  }
+  return until;
+}
+
+function protectionOpen(
+  store: StoreV1,
+  key: string,
+  nowMs: number,
+  slot?: SlotV1
+): boolean {
+  return nowMs < protectedUntilMs(store, key, slot);
+}
+
+function writeNotice(
+  store: StoreV1,
+  key: string,
+  stage: number,
+  nowMs: number,
+  holdMs: number
+): void {
+  const started = new Date(nowMs).toISOString();
+  store.notices[key] = {
+    stage,
+    startedAt: started,
+    holdUntil: new Date(nowMs + holdMs).toISOString(),
+    lastAlertSentAt: started,
+    alertStage: stage,
+  };
+}
+
+/** 消えた枠を、保存済みの終了時刻のまま戻す。 */
+function restoreSlot(
+  store: StoreV1,
+  key: string,
+  di: number,
+  sensorName: string,
+  reason: string
+): void {
+  if (store.slots[key]) return;
+  const notice = store.notices[key];
+  if (!notice?.startedAt) return;
+  const stage = notice.stage || 1;
+  const started = parseMs(notice.startedAt);
+  const until = parseMs(notice.holdUntil);
+  const hold =
+    until > started ? until - started : holdMsForStage(stage);
+  store.slots[key] = {
+    di,
+    sensorName,
+    reason: reason || "chatter",
+    since: notice.startedAt,
+    lastFaultAt: notice.startedAt,
+    pushSent: true,
+    stage,
+    holdMs: hold,
+    escalateNotified: stage >= 3,
+  };
+}
+
+/** 古い保存に印が無いとき、枠から送り済み時刻を補う。 */
+function backfillNotices(store: StoreV1): boolean {
+  if (!store.notices) store.notices = {};
+  let changed = false;
+  for (const [key, slot] of Object.entries(store.slots)) {
+    if (store.notices[key]?.holdUntil) continue;
+    const since = parseMs(slot.since);
+    if (!since) continue;
+    const stage = slot.stage || 1;
+    const hold = slot.holdMs || holdMsForStage(stage);
+    store.notices[key] = {
+      stage,
+      startedAt: slot.since,
+      holdUntil: new Date(since + hold).toISOString(),
+      lastAlertSentAt: slot.pushSent ? slot.since : undefined,
+      alertStage: slot.pushSent ? stage : 0,
+    };
+    changed = true;
+  }
+  return changed;
 }
 
 function pushFor(
@@ -534,26 +685,15 @@ function recoverSite(
     if (!key.startsWith(prefix)) continue;
     /* 起動15秒は、ノイズで消しも延ばしもしない。 */
     if (masked) continue;
-    const since = Date.parse(slot.since || "");
     const stage = slot.stage || 1;
-    const hold = slot.holdMs || holdMsForStage(stage);
-    const aged = Number.isFinite(since) && input.nowMs - since >= hold;
-    const healthReboot =
-      input.honorHealthReboot === true &&
-      Number.isFinite(since) &&
-      since > 0 &&
-      deviceUptimeRolledBackSinceV1(siteKey, since);
-    const reboot =
-      input.reboot === true || pending || healthReboot;
-    const detecting = levelIsActive(store, key);
-    /* 停止時間は検知が残っていても満了で戻す。
-       再起動だけは、入力が正常なときすぐ消す。 */
-    if (aged || (reboot && !detecting)) {
-      rememberStage(store, key, stage, input.nowMs);
-      dropSlot(store, key);
-      cleared.push(slot.di);
-      dirty = true;
-    }
+    const until = protectedUntilMs(store, key, slot);
+    /* 停止中は再起動でも消さない。
+       終了時刻と通知の印は残す。 */
+    if (!(until > 0) || input.nowMs < until) continue;
+    rememberStage(store, key, stage, input.nowMs);
+    dropSlot(store, key);
+    cleared.push(slot.di);
+    dirty = true;
   }
   return { cleared, dirty };
 }
@@ -708,6 +848,10 @@ export function releaseChatterProtectForSiteV1(
     if (!key.startsWith(prefix)) continue;
     delete store.stages[key];
   }
+  for (const key of Object.keys(store.notices)) {
+    if (!key.startsWith(prefix)) continue;
+    delete store.notices[key];
+  }
   saveStore(store);
   return chatterProtectViewV1(siteId);
 }
@@ -764,7 +908,8 @@ export function ingestChatterProtectV1(input: {
 }): ChatterIngestResultV1 {
   const siteId = String(input.siteId || "").trim();
   const di = Number(input.di);
-  const phase = input.phase === "clear" ? "clear" : "enter";
+  const phase: "enter" | "clear" =
+    input.phase === "clear" ? "clear" : "enter";
   const siteName = opsSiteDisplayNameV1(siteId);
   const sensorName = chatterSensorNameV1(siteId, di, input.sensorName);
   const store = loadStore();
@@ -783,53 +928,68 @@ export function ingestChatterProtectV1(input: {
     };
   }
   const nowMs = input.nowMs ?? Date.now();
+  const siteKey = canonicalOpsSiteKeyV1(siteId);
+  const quiet = {
+    ok: true as const,
+    active: true,
+    customerPush: false as const,
+    staffPush: null,
+    siteId: siteKey,
+    siteName,
+    sensorName,
+    di,
+    phase,
+  };
   if (phase === "clear") {
     const current = store.slots[key];
+    /* 停止中の解除は、枠も段階も動かさない。 */
+    if (protectionOpen(store, key, nowMs, current)) {
+      const had = Boolean(current);
+      restoreSlot(
+        store,
+        key,
+        di,
+        sensorName,
+        String(input.reason || current?.reason || "chatter")
+      );
+      if (!had && store.slots[key]) saveStore(store);
+      return quiet;
+    }
     if (current) {
       rememberStage(store, key, current.stage || 1, nowMs);
     }
     dropSlot(store, key);
     saveStore(store);
     return {
-      ok: true,
+      ...quiet,
       active: chatterProtectViewV1(siteId).active,
-      customerPush: false,
-      staffPush: null,
-      siteId: canonicalOpsSiteKeyV1(siteId),
-      siteName,
-      sensorName,
-      di,
       phase,
     };
   }
-  const siteKey = canonicalOpsSiteKeyV1(siteId);
+  if (protectionOpen(store, key, nowMs, store.slots[key])) {
+    const had = Boolean(store.slots[key]);
+    restoreSlot(
+      store,
+      key,
+      di,
+      sensorName,
+      String(input.reason || "chatter")
+    );
+    if (!had && store.slots[key]) saveStore(store);
+    return { ...quiet, phase: "enter" };
+  }
   if (inBootMask(store, siteKey, nowMs)) {
     return {
-      ok: true,
+      ...quiet,
       active: Boolean(store.slots[key]),
-      customerPush: false,
-      staffPush: null,
-      siteId: siteKey,
-      siteName,
-      sensorName,
-      di,
       phase: "enter",
     };
   }
   const existing = store.slots[key];
-  if (existing?.pushSent) {
-    /* 停止中の再通知では、復帰時刻を動かさない。 */
-    return {
-      ok: true,
-      active: true,
-      customerPush: false,
-      staffPush: null,
-      siteId: siteKey,
-      siteName,
-      sensorName,
-      di,
-      phase: "enter",
-    };
+  if (existing) {
+    /* 期限後の再進入だけ、次の段階へ進める。 */
+    rememberStage(store, key, existing.stage || 1, nowMs);
+    dropSlot(store, key);
   }
   const stage = nextStage(store.stages[key], nowMs);
   const at = new Date(nowMs).toISOString();
@@ -844,6 +1004,7 @@ export function ingestChatterProtectV1(input: {
     holdMs: holdMsForStage(stage),
     escalateNotified: stage >= 3,
   };
+  writeNotice(store, key, stage, nowMs, holdMsForStage(stage));
   saveStore(store);
   return {
     ok: true,

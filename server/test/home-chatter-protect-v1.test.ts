@@ -26,6 +26,10 @@ import {
   resetChatterProtectForTestV1,
   useChatterProtectFileForTestV1,
 } from "../src/home/home-chatter-protect-v1.js";
+import {
+  applyChatterProtectV1,
+  setChatterProtectPushForTestV1,
+} from "../src/home/home-chatter-protect-apply-v1.js";
 import { resetDeviceHealthForTestV1 } from "../src/home/home-device-health-v1.js";
 import { applySensorPushGateV1 } from "../src/home/home-ops-safety-apply-v1.js";
 import { resetOpsSafetyForTestV1 } from "../src/home/home-ops-safety-v1.js";
@@ -88,7 +92,8 @@ describe("chatter protect staff routing", () => {
       nowMs: T0 + 2000,
     });
     assert.equal(cleared.staffPush, null);
-    assert.equal(cleared.active, false);
+    assert.equal(cleared.active, true);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3/);
 
     const next = ingestChatterProtectV1({
       siteId: SITE,
@@ -97,8 +102,25 @@ describe("chatter protect staff routing", () => {
       phase: "enter",
       nowMs: T0 + 3000,
     });
-    assert.ok(next.staffPush);
+    assert.equal(next.staffPush, null);
     assert.equal(next.customerPush, false);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3/);
+
+    reconcileChatterProtectV1({
+      siteId: SITE,
+      nowMs: T0 + CHATTER_RECOVER_MS_V1,
+      levels: { 1: false },
+    });
+    assert.equal(chatterProtectViewV1(SITE).active, false);
+    const later = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      sensorName: "赤外線ビーム（遠）",
+      phase: "enter",
+      nowMs: T0 + CHATTER_RECOVER_MS_V1 + 1000,
+    });
+    assert.ok(later.staffPush);
+    assert.equal(later.customerPush, false);
   });
 
   it("keeps the staff title and hides the log from customers", () => {
@@ -216,7 +238,7 @@ describe("chatter protect auto release", () => {
     assert.equal(chatterProtectViewV1(SITE).active, false);
   });
 
-  it("clears an old flag when uptime drops and DI is normal", () => {
+  it("keeps the hold when uptime drops and DI is normal", () => {
     resetChatterProtectForTestV1();
     resetDeviceHealthForTestV1();
     ingestChatterProtectV1({
@@ -248,15 +270,23 @@ describe("chatter protect auto release", () => {
       levels: { 1: false },
     });
     assert.equal(reboot.restarted, true);
-    assert.deepEqual(reboot.cleared, [1]);
-    assert.equal(chatterProtectViewV1(SITE).active, false);
+    assert.deepEqual(reboot.cleared, []);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
     assert.equal(
       chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active,
       true
     );
+    const again = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + 3000,
+    });
+    assert.equal(again.staffPush, null);
+    assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3/);
   });
 
-  it("clears on a fresh power-on when DI is already normal", () => {
+  it("keeps the hold on a fresh power-on while DI is normal", () => {
     resetChatterProtectForTestV1();
     resetDeviceHealthForTestV1();
     ingestChatterProtectV1({
@@ -273,7 +303,14 @@ describe("chatter protect auto release", () => {
       levels: { 1: false },
     });
     assert.equal(boot.restarted, true);
-    assert.equal(chatterProtectViewV1(SITE).active, false);
+    assert.equal(chatterProtectViewV1(SITE).active, true);
+    const again = ingestChatterProtectV1({
+      siteId: SITE,
+      di: 1,
+      phase: "enter",
+      nowMs: T0 + 6000,
+    });
+    assert.equal(again.staffPush, null);
   });
 
   it("does not clear on reboot while the input is detecting", () => {
@@ -523,5 +560,200 @@ describe("chatter protect auto release", () => {
     });
     assert.equal(next.staffPush?.title, CHATTER_STAFF_TITLE_V1);
     assert.match(chatterProtectViewV1(SITE).staffBadge, /段階1\/3/);
+  });
+
+  it("does not spam or raise the stage during an open hold", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    const first = ingestChatterProtectV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      di: 1,
+      sensorName: "駐車場センサー",
+      phase: "enter",
+      reason: "stuck",
+      nowMs: T0,
+    });
+    assert.equal(first.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+    let extra = 0;
+    for (const at of [60_000, 3 * 60_000, 4 * 60_000]) {
+      const cleared = ingestChatterProtectV1({
+        siteId: "TOMS001",
+        di: 1,
+        phase: "clear",
+        nowMs: T0 + at,
+      });
+      const again = ingestChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        di: 1,
+        phase: "enter",
+        reason: "stuck",
+        nowMs: T0 + at + 1000,
+      });
+      if (cleared.staffPush || again.staffPush) extra += 1;
+    }
+    observeChatterProtectSampleV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      nowMs: T0 + 4 * 60_000,
+      uptimeSec: 15,
+      resetReason: "PWRON",
+      levels: { 1: false, 2: false },
+    });
+    assert.equal(extra, 0);
+    assert.equal(chatterProtectViewV1("TOMS001").active, true);
+    assert.match(
+      chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").staffBadge,
+      /段階1\/3・5分/
+    );
+  });
+
+  it("sends the 60 minute alert once across repeats, reboot, and reload", async () => {
+    const file = path.join(
+      os.tmpdir(),
+      `tisly-chatter-once-${process.pid}.json`
+    );
+    const pushes: string[] = [];
+    setChatterProtectPushForTestV1(async (push) => {
+      pushes.push(push.title);
+    });
+    try {
+      useChatterProtectFileForTestV1(file);
+      resetDeviceHealthForTestV1();
+      let cursor = T0;
+      const arm = (di: number, name: string) =>
+        applyChatterProtectV1({
+          siteId: "HOME-JP-ITABASHI-LIVE",
+          di,
+          sensorName: name,
+          phase: "enter",
+          reason: "stuck",
+          nowMs: cursor,
+        });
+      await arm(1, "駐車場センサー");
+      cursor += CHATTER_STAGE_HOLD_MS_V1[1];
+      reconcileChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        nowMs: cursor,
+        levels: { 1: true },
+      });
+      cursor += 1000;
+      await arm(1, "駐車場センサー");
+      cursor += CHATTER_STAGE_HOLD_MS_V1[2];
+      reconcileChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        nowMs: cursor,
+        levels: { 1: true },
+      });
+      cursor += 1000;
+      const third = await arm(1, "駐車場センサー");
+      assert.equal(third.staffPush?.title, CHATTER_ESCALATION_TITLE_V1);
+      assert.match(String(third.staffPush?.body), /60分停止します/);
+      const saved = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        notices: Record<string, { lastAlertSentAt?: string; stage?: number }>;
+      };
+      const stamp =
+        saved.notices["HOME-JP-ITABASHI-LIVE:DI1"]?.lastAlertSentAt;
+      assert.ok(stamp);
+      assert.equal(saved.notices["HOME-JP-ITABASHI-LIVE:DI1"]?.stage, 3);
+      const second = await applyChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        di: 2,
+        sensorName: "ガレージセンサー",
+        phase: "enter",
+        reason: "stuck",
+        nowMs: cursor,
+      });
+      assert.equal(second.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+      const secondAgain = await applyChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        di: 2,
+        phase: "enter",
+        nowMs: cursor + 60_000,
+      });
+      assert.equal(secondAgain.staffPush, null);
+
+      useChatterProtectFileForTestV1(file);
+      for (const gap of [60_000, 3 * 60_000, 10 * 60_000]) {
+        const at = cursor + gap;
+        await applyChatterProtectV1({
+          siteId: "TOMS001",
+          di: 1,
+          sensorName: "駐車場センサー",
+          phase: "clear",
+          nowMs: at,
+        });
+        const again = await applyChatterProtectV1({
+          siteId: "HOME-JP-ITABASHI-LIVE",
+          di: 1,
+          sensorName: "駐車場センサー",
+          phase: "enter",
+          reason: "stuck",
+          nowMs: at + 1500,
+        });
+        assert.equal(again.staffPush, null);
+        observeChatterProtectSampleV1({
+          siteId: "HOME-JP-ITABASHI-LIVE",
+          nowMs: at + 2000,
+          uptimeSec: 8,
+          resetReason: "PWRON",
+          levels: { 1: false },
+        });
+      }
+      const reloaded = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        notices: Record<string, { lastAlertSentAt?: string; stage?: number }>;
+        slots: Record<string, { stage?: number }>;
+      };
+      assert.equal(
+        reloaded.notices["HOME-JP-ITABASHI-LIVE:DI1"]?.lastAlertSentAt,
+        stamp
+      );
+      assert.equal(reloaded.slots["HOME-JP-ITABASHI-LIVE:DI1"]?.stage, 3);
+      assert.equal(
+        pushes.filter((title) => title === CHATTER_ESCALATION_TITLE_V1).length,
+        1
+      );
+      assert.equal(chatterProtectViewV1("TOMS001").active, true);
+
+      releaseChatterProtectForSiteV1("HOME-JP-ITABASHI-LIVE");
+      const afterRelease = await applyChatterProtectV1({
+        siteId: "HOME-JP-ITABASHI-LIVE",
+        di: 1,
+        phase: "enter",
+        nowMs: cursor + 11 * 60_000,
+      });
+      assert.equal(afterRelease.staffPush?.title, CHATTER_STAFF_TITLE_V1);
+      assert.match(chatterProtectViewV1("TOMS001").staffBadge, /段階1\/3/);
+    } finally {
+      setChatterProtectPushForTestV1(null);
+      resetChatterProtectForTestV1();
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  it("does not arm protection from an idle heartbeat", () => {
+    resetChatterProtectForTestV1();
+    resetDeviceHealthForTestV1();
+    observeChatterProtectSampleV1({
+      siteId: "HOME-JP-ITABASHI-LIVE",
+      nowMs: T0,
+      uptimeSec: 4000,
+      resetReason: "PWRON",
+      levels: { 1: false, 2: false },
+    });
+    observeChatterProtectSampleV1({
+      siteId: "HOME-JP-TOYOSHIMA",
+      nowMs: T0,
+      uptimeSec: 4000,
+      resetReason: "PWRON",
+      levels: { 1: false, 2: false },
+    });
+    observeChatterProtectSampleV1({
+      siteId: "TOMS001",
+      nowMs: T0 + 60_000,
+      uptimeSec: 4060,
+      resetReason: "PWRON",
+      levels: { 1: true, 2: true },
+    });
+    assert.equal(chatterProtectViewV1("HOME-JP-ITABASHI-LIVE").active, false);
+    assert.equal(chatterProtectViewV1("TOYOSHIMA001").active, false);
   });
 });
